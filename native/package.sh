@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p out
+if [[ $(uname) == Darwin ]]; then
+  app="out/Wispr Broke.app"
+  bin="$app/Contents/MacOS"
+  mkdir -p "$bin"
+  cat > "$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.wisprbroke.desktop</string>
+<key>CFBundleExecutable</key><string>wispr-broke</string>
+<key>CFBundleName</key><string>Wispr Broke</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>NSMicrophoneUsageDescription</key><string>Record speech for offline dictation.</string>
+</dict></plist>
+PLIST
+else
+  bin="out/wispr-broke"
+  mkdir -p "$bin"
+fi
+cp native/target/release/wispr-broke engine/target/release/wispr-broke-stt-worker "$bin/"
+cp LICENSE THIRD_PARTY_NOTICES.md engine/LICENSE-HANDY "$bin/"
+python3 - "$bin" <<'PY'
+import json, hashlib, pathlib, sys, subprocess
+m=json.load(open("models/default.json"))
+dest=pathlib.Path(sys.argv[1])/"model.gguf"
+subprocess.run(["curl","-fLsS","--retry","3",m["url"],"-o",dest],check=True)
+if hashlib.sha256(dest.read_bytes()).hexdigest()!=m["sha256"]:
+    sys.exit("Unexpected speech model hash")
+PY
+if [[ $(uname) == Darwin ]]; then
+  codesign --force --deep --sign - "$app"
+  ditto -c -k --keepParent "$app" wispr-broke-macos-arm64.zip
+else
+  tar czf wispr-broke-linux-x64.tar.gz -C out wispr-broke
+fi

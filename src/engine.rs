@@ -1,15 +1,17 @@
 use crate::preview::Preview;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::{
     io::{self, BufReader, BufWriter, Read, Write},
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::mpsc::{self, Receiver},
     thread,
     time::Duration,
 };
+#[cfg(windows)]
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
 const MAX_JSON: usize = 4 * 1024 * 1024;
@@ -143,6 +145,7 @@ fn prepare<'a>(
 
 pub struct Engine {
     child: Child,
+    #[cfg(windows)]
     _job: crate::child::Job,
     input: BufWriter<ChildStdin>,
     output: Receiver<Result<Value>>,
@@ -193,6 +196,7 @@ impl Engine {
     }
 
     pub fn start(worker: &Path) -> Result<Self> {
+        #[cfg(windows)]
         ensure!(
             is_x86_feature_detected!("avx2")
                 && is_x86_feature_detected!("fma")
@@ -200,21 +204,26 @@ impl Engine {
                 && is_x86_feature_detected!("f16c"),
             "The bundled speech engine requires an x64 CPU with AVX2, FMA, BMI2 and F16C."
         );
+        #[cfg(windows)]
         let job = crate::child::Job::new()?;
-        let mut child = Command::new(worker)
+        let mut command = Command::new(worker);
+        #[cfg(windows)]
+        command.creation_flags(CREATE_NO_WINDOW.0);
+        let mut child = command
             .arg("--cpu-only")
-            .creation_flags(CREATE_NO_WINDOW.0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .with_context(|| format!("Could not start {}", worker.display()))?;
+        #[cfg(windows)]
         job.attach(&mut child)?;
         let input = BufWriter::new(child.stdin.take().expect("piped worker input"));
         let mut stdout = BufReader::new(child.stdout.take().expect("piped worker output"));
         let (sender, output) = mpsc::sync_channel(1);
         let mut engine = Self {
             child,
+            #[cfg(windows)]
             _job: job,
             input,
             output,
@@ -350,7 +359,7 @@ fn read_response(reader: &mut impl Read) -> Result<Value> {
     Ok(serde_json::from_slice(&bytes)?)
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

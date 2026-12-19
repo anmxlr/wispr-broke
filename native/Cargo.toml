@@ -1,0 +1,15 @@
+[package]
+name = "wispr-broke"
+version = "0.1.1-alpha.1"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+serde_json = "1"
+cpal = "0.15"
+global-hotkey = "0.6"
+eframe = {version="0.31",default-features=false,features=["default_fonts","glow","x11","wayland"]}
+enigo = "0.3"
+arboard = "3"

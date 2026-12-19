@@ -24,3 +24,15 @@ jobs:
       - run: cargo test --locked --release
       - run: cargo build --locked --release
       - run: ./target/release/wispr-broke-stt-worker --print-defaults | python3 -m json.tool
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxdo-dev libxkbcommon-dev
+      - run: cargo test --release --locked
+        working-directory: native
+      - run: cargo build --release --locked
+        working-directory: native
+      - run: bash ../native/package.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: desktop-${{ matrix.os }}
+          path: wispr-broke-*
+          if-no-files-found: error
