@@ -285,6 +285,17 @@ pub fn modifiers_down() -> bool {
 }
 
 pub fn copy_text(owner: HWND, text: &str) -> Result<()> {
+    // CF_UNICODETEXT expects CRLF, including blank lines in snippets.
+    let normalized;
+    let text = if text.contains(['\r', '\n']) {
+        normalized = text
+            .replace("\r\n", "\n")
+            .replace('\r', "\n")
+            .replace('\n', "\r\n");
+        normalized.as_str()
+    } else {
+        text
+    };
     let data: Vec<u16> = text.encode_utf16().chain([0]).collect();
     unsafe {
         OpenClipboard(owner).context("The clipboard is busy. Try again.")?;

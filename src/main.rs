@@ -896,7 +896,10 @@ impl App {
             pending.after = Instant::now();
         }
         self.restore_clipboard();
-        let direct = target.and_then(|target| {
+        // Paste multiline dictation as one block. Synthetic line feeds may be
+        // dropped or interpreted as submit by the focused application.
+        let multiline = !selection && self.last_text.contains(['\r', '\n']);
+        let direct = target.filter(|_| !multiline).and_then(|target| {
             if selection {
                 target.replace_selection_direct(&self.last_text)
             } else if self.settings.preferences.paste_method == preferences::PasteMethod::Direct {
@@ -917,7 +920,8 @@ impl App {
                 None
             }
         });
-        if paste_target.is_some()
+        if !multiline
+            && paste_target.is_some()
             && backup.is_none()
             && paste_target.is_some_and(|target| target.insert(&self.last_text))
         {

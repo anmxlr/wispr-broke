@@ -27,7 +27,7 @@ impl Matcher {
                 && !words.iter().any(String::is_empty)
                 && !entry.replacement.trim().is_empty()
             {
-                rules.push((words, entry.replacement.trim().to_owned()));
+                rules.push((words, entry.replacement.clone()));
             }
         }
         rules.sort_by_key(|(words, _)| std::cmp::Reverse(words.len()));
@@ -123,6 +123,26 @@ mod tests {
             "Send me@example.org, example.org! Sammy My email\nThank you"
         );
     }
+    #[test]
+    fn footer_preserves_indentation_blank_lines_and_trailing_whitespace() {
+        let footer = "\n  Regards,\n  Alex  Lee\n\n  Engineering  \n";
+        let matcher = Matcher::new(&[Snippet {
+            phrase: "email footer".into(),
+            replacement: footer.into(),
+        }]);
+        assert_eq!(matcher.expand("Email footer.", 0).0, footer);
+        let preview = matcher.preview(Preview {
+            settled: "Thanks! email".into(),
+            pending: " footer".into(),
+        });
+        assert_eq!(preview.settled, "Thanks! ");
+        assert_eq!(preview.pending, footer);
+        assert_eq!(
+            matcher.expand("Thanks! email footer", 0).0,
+            format!("Thanks! {footer}")
+        );
+    }
+
     #[test]
     fn standalone_email_is_literal() {
         assert_eq!(matcher().expand("My email.", 0).0, "me@example.org");
