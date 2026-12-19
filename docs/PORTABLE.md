@@ -36,4 +36,4 @@ development build was packaged. Report the release version and use the normal
 embedded-assets build.
 
 See README.md, THIRD_PARTY_NOTICES.md, and the included dependency-license inventory.
-Full project documentation and source: https://github.com/anmxlr/wispr-broke-oss
+Full project documentation and source: https://github.com/anmxlr/wispr-broke

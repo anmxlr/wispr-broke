@@ -247,7 +247,7 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
                 Some("logs") => crate::logging::directory().display().to_string(),
                 Some("recordings") => history::recordings(&settings.root).display().to_string(),
                 Some("creator") => "https://anmxlr.dev".into(),
-                Some("source") => "https://github.com/anmxlr/wispr-broke-oss".into(),
+                Some("source") => "https://github.com/anmxlr/wispr-broke".into(),
                 Some("donate") => "https://rzp.io/rzp/TfCONor".into(),
                 _ => bail!("Unknown location."),
             };

@@ -2,7 +2,7 @@
 
 ## Reporting
 
-Use [GitHub private vulnerability reporting](https://github.com/anmxlr/wispr-broke-oss/security/advisories/new)
+Use [GitHub private vulnerability reporting](https://github.com/anmxlr/wispr-broke/security/advisories/new)
 when the repository's **Security → Report a vulnerability** option is available.
 If it is unavailable, open an issue titled **Request for a private security contact**
 without exploit details, private recordings, credentials, or personal data. A

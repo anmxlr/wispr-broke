@@ -7,8 +7,10 @@ Free, open-source dictation for Windows. Dictate into the focused app or
 clean up text you already typed. Speech recognition and cleanup run on your
 device. Once the models and runtimes are installed, you can work offline.
 
-[Download for Windows](https://github.com/anmxlr/wispr-broke-oss/releases/latest) | [Build and run](#build-and-run) | [Shortcuts](#use-it) | [Privacy](docs/PRIVACY.md) |
+[Download for Windows](https://github.com/anmxlr/wispr-broke/releases/latest) | [Build and run](#build-and-run) | [Shortcuts](#use-it) | [Privacy](docs/PRIVACY.md) |
 [Contribute](CONTRIBUTING.md) | [Security](SECURITY.md) | [MIT license](LICENSE)
+
+[macOS and Linux dictation preview](https://github.com/anmxlr/wispr-broke/releases/tag/v0.1.1-alpha.1) | [Preview features and limitations](native/README.md)
 
 The tray and speech engine are native Rust. Settings uses Tauri 2, React,
 TypeScript, and Radix UI. Inference runs on your device; model downloads need an
