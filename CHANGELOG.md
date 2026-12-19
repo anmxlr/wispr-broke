@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 (2026-12-19)
+
+- Add spoken snippets with live expansion and an autosaving Settings tab on Windows.
+- Preserve indentation, repeated spaces and blank lines when inserting multiline snippets.
+- Keep standalone replacements literal during cleanup.
+
 ## 0.1.0 (2026-12-19)
 
 - Windows x64 EXE and MSI with Whisper Tiny multilingual, plus a portable ZIP.

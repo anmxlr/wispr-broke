@@ -28,8 +28,7 @@ requires no account, and works offline once the models and runtimes are installe
 | macOS, Apple Silicon | [Preview ZIP](https://github.com/anmxlr/wispr-broke/releases/download/v0.1.1-alpha.1/wispr-broke-macos-arm64.zip) | Offline dictation with Whisper Tiny. The app is ad hoc signed and has no Apple notarization. |
 | Linux, Ubuntu 24.04 x64 | [Preview archive](https://github.com/anmxlr/wispr-broke/releases/download/v0.1.1-alpha.1/wispr-broke-linux-x64.tar.gz) | Offline dictation with Whisper Tiny. Use X11 for global shortcuts. |
 
-**Trying Snippets?** [Build the current Windows source](#build-and-run).
-The Windows v0.1.0 installers predate this feature.
+**Snippets** are included in Windows v0.1.1 and later.
 
 The Windows release is unsigned. Compare each file with its SHA-256 sidecar
 before installing. For macOS and Linux, see the [preview setup guide](native/README.md)
