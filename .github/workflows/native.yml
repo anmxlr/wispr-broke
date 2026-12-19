@@ -1,0 +1,26 @@
+name: Native desktop checks
+on:
+  push:
+    branches: [port/native-desktop]
+  pull_request:
+    paths: ['engine/**', '.github/workflows/native.yml']
+permissions:
+  contents: read
+jobs:
+  speech:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: cargo test --locked --release
+      - run: cargo build --locked --release
+      - run: ./target/release/wispr-broke-stt-worker --print-defaults | python3 -m json.tool
