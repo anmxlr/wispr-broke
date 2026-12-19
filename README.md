@@ -3,14 +3,26 @@
   <img src="ui/src/assets/brand/logo-light.svg" alt="Wispr Broke" width="340">
 </picture>
 
-Free, open-source dictation for Windows. Dictate into the focused app or
-clean up text you already typed. Speech recognition and cleanup run on your
-device. Once the models and runtimes are installed, you can work offline.
+Wispr Broke is free, open-source voice dictation. Speech recognition runs on
+your device. On Windows, you can also clean up dictated or selected text locally.
+Once the models and runtimes are installed, you can work offline.
 
-[Download for Windows](https://github.com/anmxlr/wispr-broke/releases/latest) | [Build and run](#build-and-run) | [Shortcuts](#use-it) | [Privacy](docs/PRIVACY.md) |
-[Contribute](CONTRIBUTING.md) | [Security](SECURITY.md) | [MIT license](LICENSE)
+[Shortcuts](#use-it) | [Spoken snippets](#spoken-snippets-on-windows) | [Build and run](#build-and-run) | [Privacy](docs/PRIVACY.md) | [Contribute](CONTRIBUTING.md) | [Security](SECURITY.md) | [MIT license](LICENSE)
 
-[macOS and Linux dictation preview](https://github.com/anmxlr/wispr-broke/releases/tag/v0.1.1-alpha.1) | [Preview features and limitations](native/README.md)
+## Downloads
+
+| Platform | Download | What's included |
+| --- | --- | --- |
+| Windows 10/11 x64 | [Stable release](https://github.com/anmxlr/wispr-broke/releases/latest) | Dictation, live notch, history and optional local cleanup. The EXE and MSI bundle Whisper Tiny. The portable ZIP needs a separate model. |
+| macOS, Apple Silicon | [Preview ZIP](https://github.com/anmxlr/wispr-broke/releases/download/v0.1.1-alpha.1/wispr-broke-macos-arm64.zip) | Offline dictation with Whisper Tiny. The app is ad hoc signed and has no Apple notarization. |
+| Linux, Ubuntu 24.04 x64 | [Preview archive](https://github.com/anmxlr/wispr-broke/releases/download/v0.1.1-alpha.1/wispr-broke-linux-x64.tar.gz) | Offline dictation with Whisper Tiny. Use X11 for global shortcuts. |
+
+**Trying Snippets?** [Build the current Windows source](#build-and-run).
+The Windows v0.1.0 installers predate this feature.
+
+The Windows release is unsigned. Compare each file with its SHA-256 sidecar
+before installing. For macOS and Linux, see the [preview setup guide](native/README.md)
+for permissions, dependencies and shortcuts. The remaining instructions cover Windows.
 
 The tray and speech engine are native Rust. Settings uses Tauri 2, React,
 TypeScript, and Radix UI. Inference runs on your device; model downloads need an
@@ -46,9 +58,6 @@ verifies its size and SHA-256. Alternatively, select a speech model in Settings.
 Cargo reuses unchanged worker builds. Use `-RebuildWorker` to force a fresh copy.
 Close this checkout's running app before replacing its executables.
 
-The Windows EXE and MSI include Whisper Tiny. The portable ZIP needs a separate speech model.
-This release is unsigned. Compare each file with its SHA-256 sidecar before installing.
-
 Maintainers can build a portable ZIP
 with [the release instructions](docs/RELEASING.md); extracted packages follow
 [the portable guide](docs/PORTABLE.md).
@@ -63,6 +72,37 @@ Cleanup uses separate GGUF weights. You can import a local file when hosted down
 | Ctrl+Shift+Space | Dictate, clean up locally, and insert |
 | Ctrl+Alt+Space | Clean selected text in the focused app |
 | Escape | Cancel recording or cleanup |
+
+### Spoken snippets on Windows
+
+Turn a short phrase into an email address, link, sentence or multiline reply.
+
+1. Click the tray icon and open **Snippets** in Settings.
+2. Click **Add snippet** and fill in **When I say** and **Insert**. Both fields
+   are required. Changes save automatically for your next recording.
+3. Set **Advanced > Overlay** to **Live** to see replacements in the notch.
+4. Focus a text field, press **Ctrl+Space** and say your phrase. Finish
+   dictation to insert the expanded text.
+
+| When I say | Insert |
+| --- | --- |
+| my email | alex@example.com |
+| my portfolio | example.com/work |
+| quick reply | Thanks for reaching out. I'll get back to you tomorrow. |
+
+For example, saying "Visit my portfolio for more" shows "Visit example.com/work
+for more" in the notch. Saying just "my email" inserts the exact address,
+without a period added by the speech model.
+
+Matching ignores capitalization and prefers the longest phrase. Edit either
+field to change a snippet or use the trash icon to remove it. Snippets work
+with both dictation shortcuts. If cleanup changes a replacement, the app
+keeps the expanded transcript. Cleaning selected text does not trigger snippets.
+
+Snippets are stored in plain text in local settings. Expanded text can also
+appear in history. Avoid using snippets for passwords or other secrets.
+
+### Selection cleanup
 
 Select text in another app and press **Ctrl+Alt+Space** to clean it with the model
 selected in **Models > Cleanup**. The notch previews cleanup, then the result
@@ -83,6 +123,8 @@ Selection cleanup never auto-submits a message. Clipboard handling is automatic
 for dictation and selection cleanup: preserve previous contents after success,
 and retain the result if insertion fails or cannot be confirmed.
 
+### Recording and settings
+
 In Auto mode, tap to start and tap again to finish, or hold for at least 300 ms
 and release to finish. Recording also finishes after five seconds of quiet input;
 empty results close the notch without a message. Click the notch during dictation or cleanup
@@ -101,6 +143,8 @@ and downloads take effect immediately.
 Global shortcuts stay active while Settings is open. They pause only while
 recording a new shortcut; saved shortcut changes take effect immediately.
 
+### Local cleanup models
+
 In **Models > Cleanup**, add a compatible local GGUF and select it. Choose
 `llama-server.exe` or put it on PATH. The selection saves automatically.
 The built-in catalog lists 230M, 350M, 1.2B and 2.6B models. Hosted downloads
@@ -115,19 +159,6 @@ universal throughput guarantee.
 Direct insertion leaves the clipboard untouched. Clipboard-based paste restores
 the previous contents after verifying insertion. If there is no editable target
 or paste fails, the clipboard keeps the result for manual pasting.
-
-### Spoken snippets on Windows
-
-Open **Settings > Snippets > Add snippet**. Enter a spoken phrase such as
-`my email` under **When I say** and the exact text under **Insert**. Changes
-save automatically and apply to the next recording. Set the overlay to **Live**
-to see the expansion during dictation.
-
-Matching ignores capitalization and prefers the longest matching phrase.
-Saying only the phrase inserts its saved text without speech-model punctuation.
-If cleanup rewrites a replacement, the app uses the expanded transcript to
-preserve your text. Snippets apply to microphone dictation, including dictation
-with cleanup. Selection cleanup leaves existing text outside this feature.
 
 ## Privacy and storage
 
