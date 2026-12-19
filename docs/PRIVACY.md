@@ -12,6 +12,10 @@ WAV recordings, and diagnostic logs. Selected models may live elsewhere. A prior
 Bean Dictation profile is migrated without replacing existing destination files;
 the original settings are backed up before migrated paths are rewritten.
 
+Spoken phrases and replacements are stored in plain text in `settings.json`.
+Expanded text can also appear in saved transcripts. Avoid storing passwords,
+access tokens or other secrets in snippets.
+
 History is enabled by default with a five-entry limit, including favorites. Set
 **Advanced → History limit** to **0** and finish editing the field to disable retention and prune saved
 history. Reducing the limit removes older entries and their audio. Deletion is

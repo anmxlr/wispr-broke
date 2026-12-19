@@ -94,7 +94,7 @@ the tray menu. You can also run:
 .\target\release\wispr-broke.exe --settings
 ```
 
-Settings has General, History, Models, Advanced, and About pages. Change shortcuts,
+Settings has General, Snippets, History, Models, Advanced, and About pages. Change shortcuts,
 audio devices, themes, output behavior, and history retention there. Preferences
 save automatically; the footer shows save progress or an error. History actions
 and downloads take effect immediately.
@@ -115,6 +115,19 @@ universal throughput guarantee.
 Direct insertion leaves the clipboard untouched. Clipboard-based paste restores
 the previous contents after verifying insertion. If there is no editable target
 or paste fails, the clipboard keeps the result for manual pasting.
+
+### Spoken snippets on Windows
+
+Open **Settings > Snippets > Add snippet**. Enter a spoken phrase such as
+`my email` under **When I say** and the exact text under **Insert**. Changes
+save automatically and apply to the next recording. Set the overlay to **Live**
+to see the expansion during dictation.
+
+Matching ignores capitalization and prefers the longest matching phrase.
+Saying only the phrase inserts its saved text without speech-model punctuation.
+If cleanup rewrites a replacement, the app uses the expanded transcript to
+preserve your text. Snippets apply to microphone dictation, including dictation
+with cleanup. Selection cleanup leaves existing text outside this feature.
 
 ## Privacy and storage
 
