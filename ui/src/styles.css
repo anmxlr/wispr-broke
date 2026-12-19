@@ -1290,7 +1290,6 @@ button.model-description:hover:not(:disabled) {
   display: block;
   width: 88px;
   height: 88px;
-  border-radius: 18px;
 }
 .about-identity h2 {
   font-size: 26px;
