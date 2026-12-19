@@ -776,14 +776,12 @@ test("snippets autosave, edit and delete", async ({ page }) => {
   await page
     .getByRole("textbox", { name: "Insert", exact: true })
     .fill("\n  Regards,\n  Alex  Lee\n\n  Engineering  \n");
-  await expect
-    .poll(saved)
-    .toEqual([
-      {
-        phrase: "my email",
-        replacement: "\n  Regards,\n  Alex  Lee\n\n  Engineering  \n",
-      },
-    ]);
+  await expect.poll(saved).toEqual([
+    {
+      phrase: "my email",
+      replacement: "\n  Regards,\n  Alex  Lee\n\n  Engineering  \n",
+    },
+  ]);
   await page.getByRole("button", { name: "Delete snippet 1" }).click();
   await expect.poll(saved).toEqual([]);
 });

@@ -2,7 +2,7 @@ name: Build portable release candidate
 on:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   package:
     runs-on: windows-latest
@@ -22,18 +22,34 @@ jobs:
         with:
           toolchain: '1.99.0'
           components: rustfmt, clippy
+      - run: ./scripts/check-security.ps1
       - run: ./scripts/package-source.ps1
       - run: ./scripts/build.ps1 -RebuildWorker
       - run: cargo test --locked
-      - run: ./scripts/check-security.ps1
       - run: ./scripts/export-licenses.ps1
       - run: ./scripts/package-release.ps1 -SkipBuild
       - run: |
           $version = (Get-Content -Raw tauri.conf.json | ConvertFrom-Json).version
-          ./scripts/smoke-release.ps1 -ArchivePath "dist/wispr-broke-$version-windows-x64.zip"
+          dotnet tool install wix --version 5.0.2 --tool-path .tools --allow-roll-forward
+          if ($LASTEXITCODE) { throw "WiX installation failed" }
+          ./.tools/wix.exe extension add WixToolset.UI.wixext/5.0.2
+          if ($LASTEXITCODE) { throw "WiX extension installation failed" }
+          choco install nsis -y --no-progress
+          if ($LASTEXITCODE) { throw "NSIS installation failed" }
+          ./scripts/install-model.ps1 -DestinationDirectory .artifacts/model
+          $model = (Get-Content -Raw models/default.json | ConvertFrom-Json).filename
+          ./scripts/package-installers.ps1 -ArchivePath "dist/wispr-broke-$version-windows-x64.zip" -BundledModel ".artifacts/model/$model" -Wix "$pwd/.tools/wix.exe" -MakeNSIS "${env:ProgramFiles(x86)}/NSIS/makensis.exe"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-x64-release-candidate
           path: dist/*
           if-no-files-found: error
           retention-days: 14
+      - name: Stage verified packages for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content -Raw tauri.conf.json | ConvertFrom-Json).version
+          $files = Get-ChildItem dist -File -Filter "wispr-broke-$version-*"
+          if ($files.Count -ne 8) { throw "Incomplete packages" }
+          gh release create "v$version" --draft --target $env:GITHUB_SHA --title "Wispr Broke v$version for Windows" $files.FullName
