@@ -1,0 +1,572 @@
+use crate::{
+    audio, desktop, engine, enhancer, history, integration, models, preferences::Preferences,
+    settings::Settings,
+};
+use anyhow::{Context, Result, bail, ensure};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+};
+use tauri::Manager;
+use windows::{
+    Win32::{Foundation::*, UI::WindowsAndMessaging::*},
+    core::w,
+};
+
+struct Backend {
+    smoke: bool,
+    ready: AtomicBool,
+    settings: Mutex<Settings>,
+    download: Mutex<Option<(models::Kind, models::Download)>>,
+    speech: engine::Service,
+    cleanup: enhancer::Service,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Draft {
+    preferences: Preferences,
+    speech_model: PathBuf,
+    enhancer_model: PathBuf,
+    llama_server: PathBuf,
+}
+
+fn show_without_activation(window: HWND) {
+    unsafe {
+        let _ = ShowWindow(
+            window,
+            if IsIconic(window).as_bool() {
+                SW_SHOWNOACTIVATE
+            } else {
+                SW_SHOWNA
+            },
+        );
+        let _ = SetWindowPos(
+            window,
+            HWND_TOP,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
+}
+
+pub fn show(preserve_focus: bool) {
+    unsafe {
+        if let Ok(window) = FindWindowW(None, w!("Wispr Broke · Settings")) {
+            if preserve_focus {
+                show_without_activation(window);
+                return;
+            }
+            let _ = ShowWindow(window, SW_RESTORE);
+            let _ = SetForegroundWindow(window);
+        }
+    }
+}
+
+fn notify_engine() {
+    unsafe {
+        if let Ok(window) = FindWindowW(w!("WisprBroke.NativeNotch"), None) {
+            let _ = PostMessageW(window, crate::SETTINGS_CHANGED, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+pub fn run(smoke: bool, preserve_focus: bool) -> Result<()> {
+    ensure!(
+        !smoke || !tauri::is_dev(),
+        "The Settings check requires an embedded-assets build."
+    );
+    let backend = Arc::new(Backend {
+        smoke,
+        ready: AtomicBool::new(false),
+        settings: Mutex::new(Settings::load()?),
+        download: Mutex::new(None),
+        speech: engine::Service::start()?,
+        cleanup: enhancer::Service::start()?,
+    });
+    let mut context = tauri::generate_context!();
+    if smoke || preserve_focus {
+        for window in &mut context.config_mut().app.windows {
+            window.visible = false;
+            window.focus = false;
+        }
+    }
+    let watchdog_backend = Arc::clone(&backend);
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Arc::clone(&backend))
+        .setup(move |app| {
+            if preserve_focus
+                && !smoke
+                && let Some(window) = app.get_webview_window("settings")
+            {
+                show_without_activation(HWND(window.hwnd()?.0));
+            }
+            if smoke {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(20));
+                    if !watchdog_backend.ready.load(Ordering::Acquire) {
+                        eprintln!("Embedded Settings did not become ready within 20 seconds.");
+                        handle.exit(1);
+                    }
+                });
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![settings_request])
+        .run(context)?;
+    ensure!(
+        !smoke || backend.ready.load(Ordering::Acquire),
+        "Embedded Settings failed to initialize."
+    );
+    Ok(())
+}
+
+#[tauri::command]
+async fn settings_request(
+    action: String,
+    payload: Value,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Arc<Backend>>,
+) -> std::result::Result<Value, String> {
+    let backend = Arc::clone(state.inner());
+    if action == "ui_ready" {
+        if backend.smoke {
+            backend.ready.store(true, Ordering::Release);
+            println!("Embedded Settings and Rust IPC check passed.");
+            window.app_handle().exit(0);
+        }
+        return Ok(Value::Null);
+    }
+    let owner = window.hwnd().map_err(|error| error.to_string())?.0 as usize;
+    tauri::async_runtime::spawn_blocking(move || request(&backend, &action, payload, owner))
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("{error:#}"))
+}
+
+fn kind(payload: &Value) -> Result<models::Kind> {
+    match payload["kind"].as_str() {
+        Some("speech") => Ok(models::Kind::Speech),
+        Some("cleanup") => Ok(models::Kind::Cleanup),
+        _ => bail!("Choose Transcriber or Cleanup."),
+    }
+}
+
+fn snapshot(settings: &Settings) -> Value {
+    json!({
+        "preferences": settings.preferences, "speechModel": settings.speech_model,
+        "enhancerModel": settings.enhancer_model, "llamaServer": settings.llama_server,
+        "root": settings.root, "logs": crate::logging::directory(),
+        "version": env!("CARGO_PKG_VERSION"), "systemLight": integration::system_is_light()
+    })
+}
+
+fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Result<Value> {
+    let settings = backend
+        .settings
+        .lock()
+        .map_err(|_| anyhow::anyhow!("Settings are busy."))?
+        .clone();
+    match action {
+        "load" => Ok(snapshot(&settings)),
+        "shortcut_capture" => {
+            let active = payload["active"]
+                .as_bool()
+                .context("Expected shortcut capture state.")?;
+            if !backend.smoke {
+                unsafe {
+                    if let Ok(window) = FindWindowW(w!("WisprBroke.NativeNotch"), None) {
+                        PostMessageW(
+                            window,
+                            crate::SETTINGS_SHORTCUT_CAPTURE,
+                            WPARAM(owner),
+                            LPARAM(active as isize),
+                        )?;
+                    }
+                }
+            }
+            Ok(Value::Null)
+        }
+        "devices" => {
+            Ok(json!({"inputs": audio::devices(true)?, "outputs": audio::devices(false)?}))
+        }
+        "save" => {
+            let draft: Draft = serde_json::from_value(payload)?;
+            // Only newly selected paths require files to exist. Preferences must still
+            // save on first launch or after a previously selected file was moved.
+            if draft.speech_model != settings.speech_model {
+                crate::settings::validate_file(&draft.speech_model, "gguf", "Speech model")?;
+            }
+            for (selected, previous, extension, label) in [
+                (
+                    &draft.enhancer_model,
+                    &settings.enhancer_model,
+                    "gguf",
+                    "Enhancement model",
+                ),
+                (
+                    &draft.llama_server,
+                    &settings.llama_server,
+                    "exe",
+                    "llama-server",
+                ),
+            ] {
+                if selected != previous && !selected.as_os_str().is_empty() {
+                    crate::settings::validate_file(selected, extension, label)?;
+                }
+            }
+            let updated = Settings {
+                root: settings.root,
+                speech_model: draft.speech_model,
+                enhancer_model: draft.enhancer_model,
+                llama_server: draft.llama_server,
+                preferences: draft.preferences,
+            };
+            updated.save()?;
+            *backend
+                .settings
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Settings are busy."))? = updated.clone();
+            notify_engine();
+            Ok(snapshot(&updated))
+        }
+        "open" => {
+            let target = match payload["target"].as_str() {
+                Some("root") => settings.root.display().to_string(),
+                Some("logs") => crate::logging::directory().display().to_string(),
+                Some("recordings") => history::recordings(&settings.root).display().to_string(),
+                Some("creator") => "https://anmxlr.dev".into(),
+                Some("source") => "https://github.com/anmxlr/wispr-broke-oss".into(),
+                Some("donate") => "https://rzp.io/rzp/TfCONor".into(),
+                _ => bail!("Unknown location."),
+            };
+            if matches!(
+                payload["target"].as_str(),
+                Some("root" | "logs" | "recordings")
+            ) {
+                std::fs::create_dir_all(&target)?;
+            }
+            integration::open(HWND(owner as *mut _), &target)?;
+            Ok(Value::Null)
+        }
+        "history" => Ok(json!(
+            history::load(&settings.root)?
+                .iter()
+                .map(|entry| json!({
+                    "entry": entry, "audio": history::audio_path(&settings.root, entry)
+                }))
+                .collect::<Vec<_>>()
+        )),
+        "history_copy" | "history_favorite" | "history_delete" | "history_retry" => {
+            let id = payload["id"].as_str().context("Choose a recording.")?;
+            let mut entry = history::load(&settings.root)?
+                .into_iter()
+                .find(|entry| entry.id == id)
+                .context("Recording no longer exists.")?;
+            match action {
+                "history_copy" => desktop::copy_text(HWND(owner as *mut _), &entry.text)?,
+                "history_favorite" => {
+                    entry.favorite = !entry.favorite;
+                    history::update(&settings.root, &entry)?;
+                }
+                "history_delete" => history::delete(&settings.root, id)?,
+                _ => {
+                    return transcribe(
+                        backend,
+                        &settings,
+                        &history::audio_path(&settings.root, &entry),
+                        Some(entry),
+                    );
+                }
+            }
+            Ok(Value::Null)
+        }
+        "transcribe_file" => transcribe(
+            backend,
+            &settings,
+            Path::new(payload["path"].as_str().context("Choose a WAV file.")?),
+            None,
+        ),
+        "models" => {
+            let kind = kind(&payload)?;
+            let configured = if kind == models::Kind::Speech {
+                &settings.speech_model
+            } else {
+                &settings.enhancer_model
+            };
+            let configured = payload["configured"]
+                .as_str()
+                .map(Path::new)
+                .unwrap_or(configured);
+            let library = models::Library::open(kind, &settings.root, configured)?;
+            let installed = library.installed();
+            let catalog: Vec<_> = library.catalog.iter().enumerate().map(|(index, model)| json!({
+                "index": index, "model": model, "sourceUrl": model.source_url(),
+                "variants": model.files.iter().map(|file| json!({"quant": file.quant, "size": file.size, "path": library.find_variant(file)})).collect::<Vec<_>>()
+            })).collect();
+            let downloading = backend
+                .download
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Download is busy."))?
+                .as_ref()
+                .is_some_and(|(active, _)| *active == kind);
+            Ok(
+                json!({"installed": installed, "catalog": catalog, "directory": library.directory, "downloading": downloading}),
+            )
+        }
+        "model_source" => {
+            let library = models::Library::open(kind(&payload)?, &settings.root, Path::new(""))?;
+            let model = library
+                .catalog
+                .get(payload["model"].as_u64().context("Choose a model.")? as usize)
+                .context("Choose a model.")?;
+            let url = model
+                .source_url()
+                .context("This model has no published source link.")?;
+            integration::open(HWND(owner as *mut _), &url)?;
+            Ok(Value::Null)
+        }
+        "download_start" => {
+            let kind = kind(&payload)?;
+            let mut slot = backend
+                .download
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Download is busy."))?;
+            ensure!(slot.is_none(), "A model is already downloading.");
+            let library = models::Library::open(kind, &settings.root, Path::new(""))?;
+            *slot = Some((
+                kind,
+                library.download(
+                    payload["model"].as_u64().context("Choose a model.")? as usize,
+                    payload["variant"]
+                        .as_u64()
+                        .context("Choose a quantization.")? as usize,
+                )?,
+            ));
+            Ok(Value::Null)
+        }
+        "download_poll" => {
+            let mut slot = backend
+                .download
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Download is busy."))?;
+            if let Some((active, download)) = slot.as_ref() {
+                if *active != kind(&payload)? {
+                    return Ok(Value::Null);
+                }
+                let (done, total) = download.progress();
+                if let Some(result) = download.result() {
+                    *slot = None;
+                    return Ok(json!({"complete": true, "path": result?}));
+                }
+                Ok(json!({"complete": false, "done": done, "total": total}))
+            } else {
+                Ok(Value::Null)
+            }
+        }
+        "download_cancel" => {
+            backend
+                .download
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Download is busy."))?
+                .take();
+            Ok(Value::Null)
+        }
+        "model_delete" => {
+            let kind = kind(&payload)?;
+            let path = Path::new(payload["path"].as_str().context("Choose a model.")?);
+            ensure!(
+                !models::same_path(path, &settings.speech_model)
+                    && !models::same_path(path, &settings.enhancer_model),
+                "Select another model before deleting this one."
+            );
+            let directory = kind.folder(&settings.root).canonicalize()?;
+            let path = path.canonicalize()?;
+            ensure!(
+                path.parent() == Some(directory.as_path())
+                    && path
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf")),
+                "Only models downloaded into Wispr Broke's model folder can be deleted."
+            );
+            std::fs::remove_file(path)?;
+            Ok(Value::Null)
+        }
+        _ => bail!("Unknown Settings action."),
+    }
+}
+
+fn transcribe(
+    backend: &Backend,
+    settings: &Settings,
+    path: &Path,
+    entry: Option<history::Entry>,
+) -> Result<Value> {
+    let samples = history::read_wav(path)?;
+    let (tx, rx) = mpsc::channel();
+    for chunk in samples.chunks(audio::CHUNK) {
+        tx.send(Ok(chunk.to_vec()))?;
+    }
+    drop(tx);
+    let recognized = backend.speech.run(
+        crate::Assets::find()?.worker,
+        settings.speech_path(),
+        rx,
+        settings.preferences.clone(),
+        |_| {},
+    )?;
+    let original = recognized.text;
+    ensure!(
+        !original.trim().is_empty(),
+        "No speech detected in this audio file."
+    );
+    let clean = entry.as_ref().is_none_or(|entry| entry.enhanced)
+        && settings.enhancer_model.is_file()
+        && settings.llama_server.is_file();
+    let (text, enhanced) = if clean {
+        match backend.cleanup.run(
+            enhancer::Enhancer {
+                model: settings.enhancer_model.clone(),
+                server: settings.llama_server.clone(),
+            },
+            original.clone(),
+            |_| {},
+        ) {
+            Ok(text) => (text, true),
+            Err(error) => {
+                crate::logging::error(&format!("File cleanup failed: {error:#}"));
+                (original.clone(), false)
+            }
+        }
+    } else {
+        (original.clone(), false)
+    };
+    if let Some(mut entry) = entry {
+        entry.text = text.clone();
+        entry.original = original;
+        entry.enhanced = enhanced;
+        history::update(&settings.root, &entry)?;
+    } else {
+        history::record(
+            &settings.root,
+            settings.preferences.history_limit,
+            &text,
+            &original,
+            &samples,
+            enhanced,
+        )?;
+    }
+    Ok(json!({"text": text}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[cfg(feature = "custom-protocol")]
+    fn normal_build_embeds_settings_without_a_development_server() {
+        assert!(!tauri::is_dev());
+        let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        let index = context
+            .assets()
+            .get(&"index.html".into())
+            .expect("embedded Settings entry point");
+        let html = std::str::from_utf8(&index).unwrap();
+        assert!(html.contains("id=\"root\""));
+        assert!(html.contains("/assets/"));
+        assert!(!html.contains("localhost:1420"));
+    }
+    #[test]
+    fn rejects_unknown_model_kinds() {
+        assert!(kind(&json!({"kind": "../models"})).is_err());
+        assert!(kind(&json!({"kind": "speech"})).is_ok());
+    }
+
+    #[test]
+    fn bridge_updates_history_and_rejects_invalid_saves_without_mutating_settings() {
+        let root = std::env::temp_dir().join(format!(
+            "wispr-broke-settings-bridge-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let settings = Settings {
+            root: root.clone(),
+            speech_model: root.join("speech.gguf"),
+            enhancer_model: PathBuf::new(),
+            llama_server: PathBuf::new(),
+            preferences: Preferences::default(),
+        };
+        let backend = Backend {
+            smoke: false,
+            ready: AtomicBool::new(false),
+            settings: Mutex::new(settings),
+            download: Mutex::new(None),
+            speech: engine::Service::start().unwrap(),
+            cleanup: enhancer::Service::start().unwrap(),
+        };
+        history::record(
+            &root,
+            5,
+            "A finished thought.",
+            "a finished thought",
+            &[0.1; 160],
+            false,
+        )
+        .unwrap();
+        let entries = request(&backend, "history", Value::Null, 0).unwrap();
+        let id = entries[0]["entry"]["id"].as_str().unwrap();
+        assert!(entries[0]["audio"].as_str().unwrap().ends_with(".wav"));
+        request(&backend, "history_favorite", json!({"id": id}), 0).unwrap();
+        assert!(history::load(&root).unwrap()[0].favorite);
+        let mut invalid = request(&backend, "load", Value::Null, 0).unwrap();
+        invalid["preferences"]["volume"] = json!(101);
+        assert!(request(&backend, "save", invalid, 0).is_err());
+        assert_eq!(
+            request(&backend, "load", Value::Null, 0).unwrap()["preferences"]["volume"],
+            70
+        );
+        assert!(!root.join("settings.json").exists());
+        request(&backend, "history_delete", json!({"id": id}), 0).unwrap();
+        assert!(history::load(&root).unwrap().is_empty());
+        assert_eq!(
+            std::fs::read_dir(history::recordings(&root))
+                .unwrap()
+                .count(),
+            0
+        );
+        // Fresh profiles have no installed speech model yet; preferences still persist.
+        let mut valid = request(&backend, "load", Value::Null, 0).unwrap();
+        valid["preferences"]["audioFeedback"] = json!(true);
+        request(&backend, "save", valid, 0).unwrap();
+        let saved = std::fs::read(root.join("settings.json")).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&saved).unwrap()["audioFeedback"],
+            true
+        );
+        // Invalid new model choices and shortcut conflicts must not replace that save.
+        let mut invalid_path = request(&backend, "load", Value::Null, 0).unwrap();
+        invalid_path["speechModel"] = json!(root.join("missing-other.gguf"));
+        assert!(request(&backend, "save", invalid_path, 0).is_err());
+        let mut conflicting = request(&backend, "load", Value::Null, 0).unwrap();
+        conflicting["preferences"]["cleanupShortcut"] =
+            conflicting["preferences"]["transcribeShortcut"].clone();
+        assert!(request(&backend, "save", conflicting, 0).is_err());
+        assert_eq!(std::fs::read(root.join("settings.json")).unwrap(), saved);
+        assert!(request(&backend, "unknown", Value::Null, 0).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

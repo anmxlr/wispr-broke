@@ -1,0 +1,16 @@
+{
+  "cargo-deny": {
+    "version": "0.22.3",
+    "url": "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-pc-windows-msvc.tar.gz",
+    "sha256": "244ce1116e926a0c16dec32fffcaac92f6580c14768c8609c3be6861291d724c",
+    "archive": "tar.gz",
+    "executable": "cargo-deny-0.22.3-x86_64-pc-windows-msvc/cargo-deny.exe"
+  },
+  "gitleaks": {
+    "version": "8.30.1",
+    "url": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip",
+    "sha256": "d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e",
+    "archive": "zip",
+    "executable": "gitleaks/gitleaks.exe"
+  }
+}

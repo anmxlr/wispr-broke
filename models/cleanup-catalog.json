@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "engine": "llama-server",
+  "models": [
+    {
+      "id": "lfm2.5-230m-cleanup",
+      "repository": "anmxlr/wisprbroke_lfm2.5-230m",
+      "revision": "04237afb60eb935410dc9c1ab20f60e90fc5c155",
+      "name": "Wispr Broke Cleanup (LFM 2.5 230M)",
+      "description": "Compact transcript cleanup model for Wispr Broke. Runs locally without a system prompt.",
+      "parameters": "230M",
+      "license": "Apache-2.0 (publisher-declared)",
+      "recommended": true,
+      "defaultQuant": "Q8_0",
+      "promptFormat": "chatml",
+      "files": [
+        {
+          "quant": "Q8_0",
+          "filename": "wispr-broke-lfm2.5-230m-q8_0.gguf",
+          "size": 246598048,
+          "url": "https://huggingface.co/anmxlr/wisprbroke_lfm2.5-230m/resolve/04237afb60eb935410dc9c1ab20f60e90fc5c155/model_Q8_0.gguf",
+          "sha256": "b0ebc68d0d103bea3b50e8cad0326349e0fa8de66e022dbc9d56e0fa8d5b252d",
+          "aliases": [
+            "model_Q8_0.gguf"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lfm2.5-350m-cleanup",
+      "repository": "anmxlr/wisprbroke-lfm2.5-350m",
+      "revision": "f2d591013d7014cdad1652366c0d163a583b2211",
+      "name": "Wispr Broke Cleanup (LFM 2.5 350M)",
+      "description": "350M transcript cleanup model for Wispr Broke. Runs locally without a system prompt.",
+      "parameters": "350M",
+      "license": "Apache-2.0 (publisher-declared)",
+      "recommended": false,
+      "defaultQuant": "Q8_0",
+      "promptFormat": "chatml",
+      "files": [
+        {
+          "quant": "Q8_0",
+          "filename": "wispr-broke-lfm2.5-350m-q8_0.gguf",
+          "size": 379220256,
+          "url": "https://huggingface.co/anmxlr/wisprbroke-lfm2.5-350m/resolve/f2d591013d7014cdad1652366c0d163a583b2211/model_Q8_0.gguf",
+          "sha256": "66c78e291620bad878c5f6a3ab609eeb5af18775dd4b9c9e6362202145e67ce3",
+          "aliases": [
+            "model_Q8_0.gguf"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lfm2.5-1.2b-cleanup",
+      "repository": "anmxlr/wisprbroke_lfm2.5-1.2b",
+      "revision": "62d7c90f1d6e5387f2013e8fd19472488efbdecb",
+      "name": "Wispr Broke Cleanup (LFM 2.5 1.2B)",
+      "description": "1.2B transcript cleanup model for Wispr Broke. Runs locally without a system prompt.",
+      "parameters": "1.2B",
+      "license": "Unverified (publisher/base terms differ)",
+      "recommended": false,
+      "defaultQuant": "Q8_0",
+      "promptFormat": "chatml",
+      "files": [
+        {
+          "quant": "Q8_0",
+          "filename": "wispr-broke-lfm2.5-1.2b-q8_0.gguf",
+          "size": 1246252256,
+          "url": "https://huggingface.co/anmxlr/wisprbroke_lfm2.5-1.2b/resolve/62d7c90f1d6e5387f2013e8fd19472488efbdecb/lfm2.5-1.2b.gguf",
+          "sha256": "0e121fc886fec21ab35aa5a1cdd40872e9278c41435f1cf9d94eba193d93f186",
+          "aliases": [
+            "lfm2.5-1.2b.gguf",
+            "wispr-broke-cleanup.gguf",
+            "bean.gguf"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lfm2.5-2.6b-cleanup",
+      "repository": "anmxlr/wisprbroke-lfm2.5-2.6b",
+      "revision": "62cbf2fd943dcabf6fdc9e31f5b059cf64a1b7b1",
+      "name": "Wispr Broke Cleanup (LFM 2.5 2.6B)",
+      "description": "2.6B transcript cleanup model for Wispr Broke. Runs locally without a system prompt.",
+      "parameters": "2.6B",
+      "license": "Unverified (publisher/base terms differ)",
+      "recommended": false,
+      "defaultQuant": "Q8_0",
+      "promptFormat": "chatml",
+      "files": [
+        {
+          "quant": "Q8_0",
+          "filename": "wispr-broke-lfm2.5-2.6b-q8_0.gguf",
+          "size": 2874774112,
+          "url": "https://huggingface.co/anmxlr/wisprbroke-lfm2.5-2.6b/resolve/62cbf2fd943dcabf6fdc9e31f5b059cf64a1b7b1/model_Q8_0.gguf",
+          "sha256": "1a3eab30c9e3cd9c8e5f3c678bdb78661306dc04803d3075c9a4ca536ff7d217",
+          "aliases": [
+            "model_Q8_0.gguf"
+          ]
+        }
+      ]
+    }
+  ]
+}

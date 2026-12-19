@@ -1,0 +1,149 @@
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+};
+
+pub(crate) const DEFAULT_MODEL: &str = "whisper-tiny-Q5_K_M.gguf";
+
+pub fn bundled_speech_model() -> Option<PathBuf> {
+    let path = env::current_exe()
+        .ok()?
+        .parent()?
+        .join("models")
+        .join(DEFAULT_MODEL);
+    path.is_file().then_some(path)
+}
+
+#[derive(Clone)]
+pub struct Settings {
+    pub root: PathBuf,
+    pub speech_model: PathBuf,
+    pub enhancer_model: PathBuf,
+    pub llama_server: PathBuf,
+    pub preferences: crate::preferences::Preferences,
+}
+
+impl Settings {
+    pub fn load() -> Result<Self> {
+        let root = crate::data_dir::root()?;
+        let data: Value = match fs::read(root.join("settings.json")) {
+            Ok(bytes) => {
+                serde_json::from_slice(&bytes).context("Could not read Wispr Broke settings.")?
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Value::Null,
+            Err(error) => return Err(error.into()),
+        };
+        let path = |key: &str| {
+            data[key]
+                .as_str()
+                .filter(|value| !value.trim().is_empty())
+                .map(PathBuf::from)
+        };
+        let local = root.join("models").join(DEFAULT_MODEL);
+        let speech_model = path("speechModel")
+            .filter(|file| file.is_file())
+            .or_else(|| local.is_file().then(|| local.clone()))
+            .or_else(bundled_speech_model)
+            .or_else(|| path("speechModel"))
+            .unwrap_or(local);
+        Ok(Self {
+            root,
+            speech_model,
+            enhancer_model: path("enhancerModel").unwrap_or_default(),
+            llama_server: path("llamaServer")
+                .or_else(find_llama_server)
+                .unwrap_or_default(),
+            preferences: {
+                let legacy = data.get("selectionCleanupShortcut").is_none();
+                let mut preferences: crate::preferences::Preferences = if data.is_null() {
+                    Default::default()
+                } else {
+                    serde_json::from_value(data)?
+                };
+                if legacy {
+                    preferences.migrate_selection_shortcut();
+                }
+                preferences
+            },
+        })
+    }
+
+    pub fn speech_path(&self) -> PathBuf {
+        env::var_os("WISPR_BROKE_MODEL")
+            .or_else(|| env::var_os("BEAN_DICTATION_MODEL"))
+            .map_or_else(
+                || self.speech_model.clone(),
+                |path| crate::data_dir::relocated_path(Path::new(&path), &self.root),
+            )
+    }
+
+    pub fn save(&self) -> Result<()> {
+        self.preferences.validate()?;
+        // The Settings bridge validates changed model paths before persistence.
+        fs::create_dir_all(&self.root)?;
+        let previous = fs::read(self.root.join("settings.json")).ok();
+        let previous_data = previous
+            .as_deref()
+            .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok());
+        let startup_was_enabled = previous_data
+            .as_ref()
+            .and_then(|data| data["launchOnStartup"].as_bool())
+            .unwrap_or(false);
+        let staged = self
+            .root
+            .join(format!("settings.{}.tmp", std::process::id()));
+        let mut data = serde_json::to_value(&self.preferences)?;
+        data["speechModel"] = json!(self.speech_model);
+        data["enhancerModel"] = json!(self.enhancer_model);
+        data["llamaServer"] = json!(self.llama_server);
+        let data = serde_json::to_vec_pretty(&data)?;
+        fs::write(&staged, data)?;
+        if let Err(error) = fs::rename(&staged, self.root.join("settings.json")) {
+            let _ = fs::remove_file(staged);
+            return Err(error.into());
+        }
+        if startup_was_enabled != self.preferences.launch_on_startup
+            && let Err(error) = crate::integration::startup(self.preferences.launch_on_startup)
+        {
+            if let Some(previous) = previous {
+                let _ = fs::write(&staged, previous);
+                let _ = fs::rename(&staged, self.root.join("settings.json"));
+            } else {
+                let _ = fs::remove_file(self.root.join("settings.json"));
+            }
+            return Err(error.context("Could not update launch-on-startup."));
+        }
+        if previous_data
+            .as_ref()
+            .and_then(|data| data["historyLimit"].as_u64())
+            != Some(self.preferences.history_limit as u64)
+            && let Err(error) = crate::history::prune(&self.root, self.preferences.history_limit)
+        {
+            crate::logging::error(&format!("Apply history retention: {error:#}"));
+        }
+        Ok(())
+    }
+}
+
+pub fn validate_file(path: &Path, extension: &str, label: &str) -> Result<()> {
+    ensure!(
+        path.is_absolute()
+            && path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
+            && path.is_file(),
+        "{label}: choose an existing .{extension} file.",
+    );
+    Ok(())
+}
+
+fn find_llama_server() -> Option<PathBuf> {
+    env::var_os("PATH")
+        .into_iter()
+        .flat_map(|paths| env::split_paths(&paths).collect::<Vec<_>>())
+        .filter(|path| path.is_absolute())
+        .map(|path| path.join("llama-server.exe"))
+        .find(|path| path.is_file())
+}

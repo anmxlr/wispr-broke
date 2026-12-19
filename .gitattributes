@@ -1,0 +1,6 @@
+* text=auto eol=lf
+# Preserve reviewed license bytes: provenance.json verifies their SHA-256.
+third-party/licenses/** -text
+*.png binary
+*.ico binary
+*.exe binary

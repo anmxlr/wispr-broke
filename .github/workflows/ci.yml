@@ -1,0 +1,57 @@
+name: Windows checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: '1.99.0'
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            . -> target
+            engine -> target
+      - run: node scripts/check-source.mjs
+      - run: npm.cmd --prefix ui ci
+      - run: npm.cmd --prefix ui run format:check
+      - run: npm.cmd --prefix ui run build
+      - run: ./scripts/build-worker.ps1
+      - run: ./scripts/verify-artifacts.ps1
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo check --locked --no-default-features
+      - run: cargo check --locked --manifest-path engine/Cargo.toml
+      - run: node ui/node_modules/@playwright/test/cli.js install chromium
+      - run: npm.cmd --prefix ui test
+      - run: ./scripts/export-licenses.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: browser-test-diagnostics
+          path: ui/test-results/
+          if-no-files-found: ignore
+          retention-days: 7

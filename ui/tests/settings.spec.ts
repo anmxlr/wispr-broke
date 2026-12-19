@@ -1,0 +1,755 @@
+import { test, expect } from "@playwright/test";
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    const snapshot = {
+      root: "C:\\WisprBroke",
+      logs: "C:\\WisprBroke\\logs",
+      version: "0.1.0",
+      systemLight: false,
+      speechModel: "C:\\WisprBroke\\models\\parakeet.gguf",
+      enhancerModel: "",
+      llamaServer: "",
+      preferences: {
+        transcribeShortcut: { key: 32, modifiers: 2 },
+        cleanupShortcut: { key: 32, modifiers: 6 },
+        selectionCleanupShortcut: { key: 32, modifiers: 3 },
+        cancelShortcut: { key: 27, modifiers: 0 },
+        shortcutBehavior: "auto",
+        preferredLanguages: ["en"],
+        microphone: "",
+        inputChannel: 0,
+        muteWhileRecording: false,
+        audioFeedback: false,
+        outputDevice: "",
+        volume: 70,
+        startHidden: true,
+        launchOnStartup: false,
+        showTrayIcon: true,
+        overlay: "live",
+        overlayPosition: "top",
+        unloadMinutes: 0,
+        pasteMethod: "direct",
+        clipboardHandling: "restore",
+        autoSubmit: "off",
+        voiceActivityDetection: true,
+        longAudioChunking: true,
+        customWords: [],
+        appendTrailingSpace: false,
+        historyLimit: 5,
+        appTheme: "dark",
+      },
+    };
+    const stored = localStorage.getItem("test-settings");
+    if (stored) Object.assign(snapshot, JSON.parse(stored));
+    let history = [
+      {
+        entry: {
+          id: "1700000000000-1",
+          created: 1700000000000,
+          text: "A clear thought, captured locally.",
+          original: "a clear thought captured locally",
+          durationMs: 4000,
+          favorite: false,
+          enhanced: false,
+        },
+        audio: "C:\\WisprBroke\\recordings\\1700000000000-1.wav",
+      },
+    ];
+    let downloadKind = "";
+    Object.defineProperty(window, "__TAURI_INTERNALS__", {
+      value: { convertFileSrc: () => "/test-recording.wav" },
+    });
+    window.__WISPR_BROKE_TEST_API__ = async (
+      action: string,
+      payload: unknown,
+    ) => {
+      const data = payload as Record<string, unknown>;
+      if (action === "load") return snapshot;
+      if (action === "devices")
+        return {
+          inputs: [
+            {
+              id: "mic-1",
+              name: "Studio microphone",
+              channels: 2,
+              isDefault: true,
+            },
+          ],
+          outputs: [
+            { id: "speakers", name: "Speakers", channels: 2, isDefault: true },
+          ],
+        };
+      if (action === "save") {
+        Object.assign(snapshot, data);
+        localStorage.setItem("test-settings", JSON.stringify(snapshot));
+        return structuredClone(snapshot);
+      }
+      if (action === "history") return history;
+      if (action === "history_favorite") {
+        history = history.map((item) => ({
+          ...item,
+          entry: { ...item.entry, favorite: !item.entry.favorite },
+        }));
+        return null;
+      }
+      if (action === "history_delete") {
+        history = [];
+        return null;
+      }
+      if (action === "download_start") {
+        downloadKind = data.kind as string;
+        return null;
+      }
+      if (action === "download_cancel") {
+        downloadKind = "";
+        return null;
+      }
+      if (action === "download_poll")
+        return downloadKind
+          ? { complete: false, done: 10000000, total: 100000000 }
+          : null;
+      if (action === "model_source") {
+        document.body.dataset.modelSource = JSON.stringify(data);
+        return null;
+      }
+      if (action === "models")
+        return {
+          installed:
+            data.kind === "speech"
+              ? [
+                  {
+                    path: snapshot.speechModel,
+                    label: "Parakeet Unified English 0.6B",
+                    size: 697000000,
+                  },
+                ]
+              : [],
+          directory: "C:\\WisprBroke\\models",
+          downloading: downloadKind === data.kind,
+          catalog: [
+            {
+              index: 0,
+              sourceUrl:
+                "https://huggingface.co/example/cleanup/tree/0123456789012345678901234567890123456789",
+              model: {
+                name:
+                  data.kind === "speech"
+                    ? "Whisper Small"
+                    : "Wispr Broke Cleanup",
+                description: "Fast, local inference on your device.",
+                recommended: true,
+                languages: ["en"],
+                license:
+                  data.kind === "speech"
+                    ? "MIT"
+                    : "Unverified (external weights)",
+                defaultQuant: "Q5_K_M",
+                streaming: true,
+                translate: false,
+              },
+              variants: [
+                { quant: "Q5_K_M", size: 500000000, path: null },
+                { quant: "Q8_0", size: 800000000, path: null },
+              ],
+            },
+          ],
+        };
+      return null;
+    };
+  });
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "General", exact: true }).first(),
+  ).toBeAttached();
+});
+
+test("dropdown updates retain controls and menus stay above the scroll area", async ({
+  page,
+}) => {
+  const microphone = await page
+    .getByRole("combobox", { name: "Microphone", exact: true })
+    .elementHandle();
+  await page.getByRole("combobox", { name: "Shortcut behavior" }).click();
+  await page.getByRole("option", { name: "Hold to talk" }).click();
+  await expect(
+    page.getByRole("combobox", { name: "Shortcut behavior" }),
+  ).toHaveText("Hold to talk");
+  expect(await microphone!.evaluate((node) => node.isConnected)).toBe(true);
+  await page.getByRole("switch", { name: "Audio feedback" }).click();
+  await expect(
+    page.getByRole("combobox", { name: "Output device" }),
+  ).toBeEnabled();
+  await page.getByRole("combobox", { name: "Output device" }).click();
+  await page.getByRole("option", { name: "Speakers", exact: true }).click();
+  await expect(
+    page.getByRole("combobox", { name: "Output device" }),
+  ).toHaveText("Speakers");
+  await expect(page.locator('.footer-message[role="status"]')).toHaveText(
+    "Saved automatically",
+  );
+  await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("button", { name: "Cancel", exact: true }),
+  ).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("test-settings")!).preferences
+            .outputDevice,
+      ),
+    )
+    .toBe("speakers");
+  await page.reload();
+  await expect(
+    page.getByRole("combobox", { name: "Output device" }),
+  ).toHaveText("Speakers");
+  await page.screenshot({
+    path: "test-results/general.png",
+    animations: "disabled",
+  });
+});
+
+test("Wispr Broke branding fits the top bar and About page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 650 });
+  await expect(page).toHaveTitle("Wispr Broke Settings");
+  await expect(page.getByLabel("Wispr Broke", { exact: true })).toBeVisible();
+  const brand = await page.locator(".topbar .brand").boundingBox();
+  const nav = await page.getByRole("navigation").boundingBox();
+  expect(brand!.x + brand!.width).toBeLessThanOrEqual(nav!.x);
+  await page.getByRole("button", { name: "About", exact: true }).click();
+  await expect(
+    page.getByText(/Wispr Broke.s local speech recognition/),
+  ).toBeVisible();
+  await page.screenshot({
+    path: "test-results/wispr-broke.png",
+    animations: "disabled",
+  });
+});
+
+test("top navigation remains clickable after repeated scrolling and selection at small sizes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 650 });
+  await page.getByRole("button", { name: "Advanced", exact: true }).click();
+  const scroll = page.getByRole("main");
+  for (let index = 0; index < 4; index++) {
+    await scroll.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+    await expect(
+      page.getByRole("spinbutton", { name: "History limit" }),
+    ).toBeInViewport();
+    await scroll.evaluate((node) => {
+      node.scrollTop = 0;
+    });
+    await page.getByRole("combobox", { name: "Overlay", exact: true }).click();
+    await page
+      .getByRole("option", {
+        name: index % 2 ? "Live" : "Status only",
+        exact: true,
+      })
+      .click();
+  }
+  await page.getByRole("button", { name: "General", exact: true }).click();
+  await expect(
+    page.getByRole("combobox", { name: "Shortcut behavior" }),
+  ).toBeVisible();
+  for (const section of ["History", "Models", "About", "Advanced", "General"]) {
+    await page
+      .getByRole("navigation")
+      .getByRole("button", { name: section, exact: true })
+      .click();
+    await expect(page.getByRole("main")).toHaveAttribute(
+      "aria-label",
+      `${section} settings`,
+    );
+  }
+  const bounds = await page.getByRole("main").boundingBox();
+  const nav = await page.getByRole("navigation").boundingBox();
+  expect(bounds!.y).toBeGreaterThanOrEqual(nav!.y + nav!.height);
+  await page.screenshot({ path: "test-results/compact.png" });
+});
+
+test("history actions and the two model sections are wired to backend commands", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(
+    page.getByText("A clear thought, captured locally."),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Favorite recording", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Unfavorite recording" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Delete recording", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText("Your words will appear here")).toBeVisible();
+  await page.getByRole("button", { name: "Models", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Transcriber", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("combobox", { name: "Quantization for Whisper Small" })
+    .click();
+  await page.getByRole("option", { name: "Q8_0", exact: true }).click();
+  await expect(
+    page.getByRole("combobox", { name: "Quantization for Whisper Small" }),
+  ).toHaveText("Q8_0");
+  await page.getByRole("tab", { name: "Cleanup", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Cleanup", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Browse", exact: true }),
+  ).toBeVisible();
+  await page.screenshot({ path: "test-results/models.png" });
+  await page
+    .getByRole("button", { name: "View Wispr Broke Cleanup on Hugging Face" })
+    .click();
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-model-source",
+    JSON.stringify({ kind: "cleanup", model: 0 }),
+  );
+});
+
+test("keyboard selection, shortcut capture, and theme switching work", async ({
+  page,
+}) => {
+  const behavior = page.getByRole("combobox", { name: "Shortcut behavior" });
+  await behavior.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    page.getByRole("option", { name: "Auto", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(
+    page.getByRole("option", { name: "Tap to toggle", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(behavior).toHaveText("Tap to toggle");
+  await page
+    .getByRole("button", { name: "Cleanup shortcut", exact: true })
+    .click();
+  await page.keyboard.press("Control+Alt+k");
+  await expect(
+    page.getByRole("button", { name: "Cleanup shortcut", exact: true }),
+  ).toHaveText("Ctrl + Alt + K");
+  await page.getByRole("button", { name: "About", exact: true }).click();
+  await page.getByRole("combobox", { name: "Application theme" }).click();
+  await page.getByRole("option", { name: "Light", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(
+    page.getByRole("button", { name: "Donate", exact: true }),
+  ).toBeEnabled();
+  await page.screenshot({ path: "test-results/about-light.png" });
+});
+
+test("download progress survives navigating away from Models", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Models", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Download Whisper Small", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Cancel download" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "General", exact: true }).click();
+  await page.getByRole("button", { name: "Models", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Cancel download" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Cancel download" }).click();
+  await expect(
+    page.getByRole("button", { name: "Cancel download" }),
+  ).toHaveCount(0);
+});
+
+test("Cleanup is one click away even at the end of a long transcription catalog", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 650 });
+  await page.evaluate(() => {
+    const original = window.__WISPR_BROKE_TEST_API__!;
+    window.__WISPR_BROKE_TEST_API__ = async (action, payload) => {
+      const result = await original(action, payload);
+      if (
+        action !== "models" ||
+        (payload as { kind: string }).kind !== "speech"
+      )
+        return result;
+      const library = result as {
+        catalog: { index: number; model: { name: string } }[];
+      };
+      return {
+        ...library,
+        catalog: Array.from({ length: 40 }, (_, index) => ({
+          ...library.catalog[0],
+          index,
+          model: {
+            ...library.catalog[0].model,
+            name: `Transcription model ${index}`,
+          },
+        })),
+      };
+    };
+  });
+  await page.getByRole("button", { name: "Models", exact: true }).click();
+  await expect(
+    page.getByText("Transcription model 39", { exact: true }),
+  ).toBeAttached();
+  await page.getByRole("main").evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
+  const cleanup = page.getByRole("tab", { name: "Cleanup", exact: true });
+  await expect(cleanup).toBeInViewport();
+  await cleanup.click();
+  await expect(
+    page.getByRole("heading", { name: "Cleanup", exact: true }),
+  ).toBeInViewport();
+  await expect(
+    page.getByRole("button", { name: "Browse", exact: true }),
+  ).toBeInViewport();
+  await expect(
+    page.getByRole("heading", { name: "Transcriber", exact: true }),
+  ).toBeHidden();
+  const search = page.getByRole("textbox", { name: "Search cleanup models" });
+  await search.fill("Wispr");
+  await cleanup.press("Home");
+  await expect(
+    page.getByRole("tab", { name: "Transcriber", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  await page
+    .getByRole("tab", { name: "Transcriber", exact: true })
+    .press("End");
+  await expect(cleanup).toHaveAttribute("aria-selected", "true");
+  await expect(search).toHaveValue("Wispr");
+  await page.screenshot({ path: "test-results/cleanup-tab.png" });
+});
+
+test("holding a captured Space shortcut does not reopen shortcut capture", async ({
+  page,
+}) => {
+  const shortcut = page.getByRole("button", {
+    name: "Cleanup shortcut",
+    exact: true,
+  });
+  await shortcut.click();
+  await page.keyboard.down("Control");
+  await page.keyboard.down("Shift");
+  await page.keyboard.down("Space");
+  await expect(shortcut).toHaveText("Ctrl + Shift + Space");
+  await page.keyboard.down("Space");
+  await page.keyboard.down("Space");
+  await page.keyboard.up("Space");
+  await page.keyboard.up("Shift");
+  await page.keyboard.up("Control");
+  await expect(shortcut).toHaveText("Ctrl + Shift + Space");
+});
+
+test("autosave shows failures and retries after the next edit", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const original = window.__WISPR_BROKE_TEST_API__!;
+    let fail = true;
+    window.__WISPR_BROKE_TEST_API__ = async (action, payload) => {
+      if (action === "save" && fail) {
+        fail = false;
+        throw new Error("Disk temporarily unavailable");
+      }
+      return original(action, payload);
+    };
+  });
+  await page.getByRole("switch", { name: "Mute while recording" }).click();
+  await expect(page.locator('.footer-message[role="alert"]')).toContainText(
+    "Disk temporarily unavailable",
+  );
+  expect(
+    await page.evaluate(() => localStorage.getItem("test-settings")),
+  ).toBeNull();
+  await page.getByRole("switch", { name: "Audio feedback" }).click();
+  await expect(page.locator('.footer-message[role="status"]')).toHaveText(
+    "Saved automatically",
+  );
+  const saved = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("test-settings")!).preferences,
+  );
+  expect(saved.muteWhileRecording).toBe(true);
+  expect(saved.audioFeedback).toBe(true);
+});
+
+test("editing the history limit never saves an empty field as zero", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Advanced", exact: true }).click();
+  const input = page.getByRole("spinbutton", { name: "History limit" });
+  await input.fill("");
+  await page.waitForTimeout(250);
+  expect(
+    await page.evaluate(() => localStorage.getItem("test-settings")),
+  ).toBeNull();
+  await input.fill("10");
+  await page.waitForTimeout(250);
+  expect(
+    await page.evaluate(() => localStorage.getItem("test-settings")),
+  ).toBeNull();
+  await input.press("Tab");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("test-settings") || "null")
+            ?.preferences.historyLimit,
+      ),
+    )
+    .toBe(10);
+  await input.fill("");
+  await input.press("Tab");
+  await expect(input).toHaveValue("10");
+  expect(
+    await page.evaluate(
+      () =>
+        JSON.parse(localStorage.getItem("test-settings")!).preferences
+          .historyLimit,
+    ),
+  ).toBe(10);
+});
+
+test("selection cleanup shortcut can be changed, autosaved, and reset", async ({
+  page,
+}) => {
+  const shortcut = page.getByRole("button", {
+    name: "Selection cleanup shortcut",
+    exact: true,
+  });
+  await expect(shortcut).toHaveText("Ctrl + Alt + Space");
+  await shortcut.click();
+  await page.keyboard.press("Control+Alt+j");
+  await expect(shortcut).toHaveText("Ctrl + Alt + J");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("test-settings") || "null")
+            ?.preferences.selectionCleanupShortcut,
+      ),
+    )
+    .toEqual({ key: 74, modifiers: 3 });
+  await page.reload();
+  await expect(shortcut).toHaveText("Ctrl + Alt + J");
+  await page
+    .getByRole("button", {
+      name: "Reset selection cleanup shortcut",
+      exact: true,
+    })
+    .click();
+  await expect(shortcut).toHaveText("Ctrl + Alt + Space");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("test-settings") || "null")
+            ?.preferences.selectionCleanupShortcut,
+      ),
+    )
+    .toEqual({ key: 32, modifiers: 3 });
+});
+
+test("clipboard handling is automatic and restores successful insertions", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Advanced", exact: true }).click();
+  await expect(page.getByText("Automatic", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("combobox", { name: "Clipboard handling" }),
+  ).toHaveCount(0);
+});
+
+test("shortcut capture pauses only until key release, blur, or navigation", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const original = window.__WISPR_BROKE_TEST_API__!;
+    window.__WISPR_BROKE_TEST_API__ = async (action, payload) => {
+      if (action === "shortcut_capture") {
+        const states = JSON.parse(
+          sessionStorage.getItem("capture-states") || "[]",
+        );
+        states.push((payload as { active: boolean }).active);
+        sessionStorage.setItem("capture-states", JSON.stringify(states));
+      }
+      return original(action, payload);
+    };
+  });
+  const shortcut = page.getByRole("button", {
+    name: "Selection cleanup shortcut",
+    exact: true,
+  });
+  const states = () =>
+    page.evaluate(() =>
+      JSON.parse(sessionStorage.getItem("capture-states") || "[]"),
+    );
+  await shortcut.click();
+  await expect(shortcut).toContainText("Press your shortcut");
+  await page.keyboard.down("Control");
+  await page.keyboard.down("Alt");
+  await page.keyboard.down("j");
+  await expect(shortcut).toHaveText("Ctrl + Alt + J");
+  expect(await states()).toEqual([true]);
+  await page.keyboard.up("j");
+  await page.keyboard.up("Alt");
+  await page.keyboard.up("Control");
+  await expect.poll(states).toEqual([true, false]);
+  await shortcut.click();
+  await expect(shortcut).toContainText("Press your shortcut");
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect.poll(states).toEqual([true, false, true, false]);
+  await shortcut.click();
+  await expect(shortcut).toContainText("Press your shortcut");
+  await page.getByRole("button", { name: "Advanced", exact: true }).click();
+  await expect.poll(states).toEqual([true, false, true, false, true, false]);
+});
+
+test("brand artwork and local typography render in both appearances", async ({
+  page,
+}) => {
+  await page.evaluate(() => document.fonts.ready);
+  expect(
+    await page.evaluate(() => document.fonts.check('14px "Gabarito"')),
+  ).toBe(true);
+  for (const theme of ["Light", "Dark"]) {
+    await page.getByRole("button", { name: "About", exact: true }).click();
+    await page.getByRole("combobox", { name: "Application theme" }).click();
+    await page.getByRole("option", { name: theme, exact: true }).click();
+    const active = theme === "Light" ? ".brand-light" : ".brand-dark";
+    const artwork = page.locator(".topbar .brand " + active);
+    await expect(artwork).toBeVisible();
+    expect(
+      await artwork.evaluate((node) => (node as HTMLImageElement).naturalWidth),
+    ).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "General", exact: true }).click();
+    await page.setViewportSize({ width: 1280, height: 1080 });
+    await page.screenshot({
+      path: "test-results/brand-" + theme.toLowerCase() + ".png",
+      animations: "disabled",
+    });
+    await page.setViewportSize({ width: 800, height: 580 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    const controls = page.locator(".content-scroll");
+    expect(
+      await controls.evaluate((node) => node.scrollWidth <= node.clientWidth),
+    ).toBe(true);
+    await page.getByRole("combobox", { name: "Shortcut behavior" }).click();
+    await expect(
+      page.getByRole("option", { name: "Hold to talk" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("settings omit removed language controls and link the creator in footer and About", async ({
+  page,
+}) => {
+  await expect(
+    page.getByText("Preferred languages", { exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByText("Your workspace", { exact: true })).toHaveCount(
+    0,
+  );
+  const credit = page
+    .locator("footer")
+    .getByRole("link", { name: "Made by anmxlr" });
+  await expect(credit).toHaveAttribute("href", "https://anmxlr.dev");
+  await page.evaluate(() => {
+    const original = window.__WISPR_BROKE_TEST_API__!;
+    window.__WISPR_BROKE_TEST_API__ = async (action, payload) => {
+      if (action === "open")
+        sessionStorage.setItem("opened-location", JSON.stringify(payload));
+      return original(action, payload);
+    };
+  });
+  await credit.click();
+  await expect
+    .poll(() => page.evaluate(() => sessionStorage.getItem("opened-location")))
+    .toBe(JSON.stringify({ target: "creator" }));
+  await page.getByRole("button", { name: "About", exact: true }).click();
+  await expect(
+    page
+      .locator(".about-creator")
+      .getByRole("link", { name: "Made by anmxlr" }),
+  ).toHaveAttribute("href", "https://anmxlr.dev");
+  await page.getByRole("button", { name: "Donate", exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => sessionStorage.getItem("opened-location")))
+    .toBe(JSON.stringify({ target: "donate" }));
+  await expect(page.getByText(/See THIRD_PARTY_NOTICES/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Models", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Change languages", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("checkbox", { name: "My languages" }),
+  ).toHaveCount(0);
+});
+
+test("navigation and settings fit the minimum window in both themes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 580 });
+  await page.evaluate(() => document.fonts.ready);
+  const nav = page.getByRole("navigation");
+  for (const theme of ["Dark", "Light"]) {
+    await nav.getByRole("button", { name: "About" }).click();
+    await page.getByRole("combobox", { name: "Application theme" }).click();
+    await page.getByRole("option", { name: theme, exact: true }).click();
+    for (const section of [
+      "General",
+      "Advanced",
+      "History",
+      "Models",
+      "About",
+    ]) {
+      await nav.getByRole("button", { name: section, exact: true }).click();
+      await expect(nav.locator('[aria-current="page"]')).toHaveText(section);
+      const main = page.getByRole("main");
+      await expect(main).toHaveAttribute("aria-label", section + " settings");
+      expect(
+        await main.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      if (section === "General") {
+        await expect(main.locator(".shortcut")).toHaveCount(4);
+        expect(
+          await main.evaluate((el) => el.scrollHeight <= el.clientHeight),
+        ).toBe(true);
+        await expect(
+          page.getByRole("slider", { name: "Feedback volume" }),
+        ).toBeInViewport({ ratio: 1 });
+        expect(
+          await main
+            .locator('[aria-label="Input channel"] > span:first-child')
+            .evaluate((el) => el.scrollWidth <= el.clientWidth),
+        ).toBe(true);
+      }
+      if (theme === "Dark")
+        await page.screenshot({
+          path: "test-results/min-" + section + ".png",
+          animations: "disabled",
+        });
+    }
+  }
+});

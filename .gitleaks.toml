@@ -1,0 +1,8 @@
+title = "Wispr Broke secret scanning"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Generated dependencies, model weights, and test artifacts are not source files"
+paths = ['''(^|/)\.git/''', '''(^|/)target/''', '''(^|/)node_modules/''', '''(^|/)\.artifacts/''', '''(^|/)gen/''', '''^ui/(dist|test-results|playwright-report)/''', '''\.(exe|dll|pdb|gguf)$''']

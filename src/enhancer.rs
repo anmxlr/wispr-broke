@@ -1,0 +1,495 @@
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+use std::{
+    ffi::c_void,
+    net::{Ipv4Addr, TcpListener},
+    os::windows::process::CommandExt,
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+use windows::{
+    Win32::{
+        Networking::WinHttp::*,
+        Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom},
+        System::Threading::CREATE_NO_WINDOW,
+    },
+    core::{Error, PCWSTR, w},
+};
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Enhancer {
+    pub model: PathBuf,
+    pub server: PathBuf,
+}
+
+const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
+const STOP_TOKENS: [&str; 8] = [
+    "<|im_end|>",
+    "<|endoftext|>",
+    "<|end|>",
+    "</s>",
+    "\n\n",
+    "<|user|>",
+    "<|assistant|>",
+    "<|im_start|>",
+];
+
+impl Enhancer {
+    pub fn run(&self, raw: &str, preview: impl FnMut(&str)) -> Result<String> {
+        self.start()?.run(raw, preview)
+    }
+
+    fn start(&self) -> Result<Ready> {
+        crate::settings::validate_file(&self.model, "gguf", "Enhancement model")?;
+        crate::settings::validate_file(&self.server, "exe", "llama-server")?;
+        let prompt_format = crate::models::cleanup_prompt_format(&self.model)?;
+        let mut nonce = [0u8; 24];
+        unsafe { BCryptGenRandom(None, &mut nonce, BCRYPT_USE_SYSTEM_PREFERRED_RNG).ok()? };
+        let key = nonce
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        let port = TcpListener::bind((LOCAL, 0))?.local_addr()?.port();
+        let thread_count = thread::available_parallelism()
+            .map_or(4, |count| count.get().saturating_sub(1).clamp(2, 8));
+        let job = crate::child::Job::new()?;
+        let mut child = Command::new(&self.server)
+            .current_dir(self.server.parent().context("Invalid llama-server path.")?)
+            .args([
+                "--host",
+                "127.0.0.1",
+                "--port",
+                &port.to_string(),
+                "--api-key",
+                &key,
+            ])
+            .arg("--model")
+            .arg(&self.model)
+            .args([
+                "--ctx-size",
+                "2048",
+                "--parallel",
+                "1",
+                "--threads",
+                &thread_count.to_string(),
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW.0)
+            .spawn()
+            .context("Could not start the selected llama-server.")?;
+        job.attach(&mut child)?;
+        let mut server = Server(child, job);
+        let deadline = Instant::now() + Duration::from_secs(45);
+        loop {
+            if let Some(status) = server.0.try_wait()? {
+                bail!("The local enhancement engine exited ({status}).");
+            }
+            if matches!(
+                request(port, &key, w!("GET"), w!("/health"), &[], 450, |_| Ok(())),
+                Ok(200)
+            ) {
+                break;
+            }
+            ensure!(
+                Instant::now() < deadline,
+                "The local enhancement model took too long to load."
+            );
+            thread::sleep(Duration::from_millis(25));
+        }
+        Ok(Ready {
+            server,
+            port,
+            key,
+            prompt_format,
+        })
+    }
+}
+
+struct Ready {
+    prompt_format: crate::models::CleanupPrompt,
+    server: Server,
+    port: u16,
+    key: String,
+}
+
+impl Ready {
+    fn run(&mut self, raw: &str, mut preview: impl FnMut(&str)) -> Result<String> {
+        let body = serde_json::to_vec(&json!({
+            "prompt": self.prompt_format.format(raw),
+            "stream": true,
+            "cache_prompt": false,
+            "temperature": 0.1,
+            "repeat_penalty": 1.15,
+            "n_predict": 512,
+            "stop": STOP_TOKENS,
+        }))?;
+        let mut stream = CompletionStream::default();
+        let mut last_preview: Option<Instant> = None;
+        let status = request(
+            self.port,
+            &self.key,
+            w!("POST"),
+            w!("/completion"),
+            &body,
+            45_000,
+            |chunk| {
+                stream.feed(chunk, &mut |text| {
+                    if last_preview.is_none_or(|at| at.elapsed() >= Duration::from_millis(33)) {
+                        let text = clean_reply(text);
+                        if !text.trim().is_empty() {
+                            preview(text.trim_start());
+                            last_preview = Some(Instant::now());
+                        }
+                    }
+                })
+            },
+        )?;
+        ensure!(
+            status == 200,
+            "The local enhancement engine returned HTTP {status}."
+        );
+        let cleaned = stream.finish(raw)?;
+        preview(&cleaned);
+        Ok(cleaned)
+    }
+}
+
+type CleanupTask = Box<dyn FnOnce(&mut Option<(Enhancer, Ready)>) + Send>;
+
+#[derive(Clone)]
+pub struct Service {
+    tasks: std::sync::mpsc::Sender<CleanupTask>,
+    idle_seconds: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl Service {
+    pub fn start() -> Result<Self> {
+        let (tasks, receiver) = std::sync::mpsc::channel::<CleanupTask>();
+        let idle_seconds = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let idle = idle_seconds.clone();
+        thread::Builder::new()
+            .name("cleanup-engine".into())
+            .spawn(move || {
+                let mut cached = None;
+                let mut last_use = Instant::now();
+                loop {
+                    match receiver.recv_timeout(Duration::from_secs(1)) {
+                        Ok(task) => {
+                            task(&mut cached);
+                            last_use = Instant::now();
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                            let seconds = idle.load(std::sync::atomic::Ordering::Relaxed);
+                            if seconds > 0 && last_use.elapsed().as_secs() >= seconds {
+                                cached = None;
+                            }
+                        }
+                    }
+                }
+            })?;
+        Ok(Self {
+            tasks,
+            idle_seconds,
+        })
+    }
+
+    pub fn set_idle_minutes(&self, minutes: u32) {
+        self.idle_seconds.store(
+            u64::from(minutes) * 60,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
+    pub fn warm(&self, enhancer: Enhancer) {
+        let _ = self.tasks.send(Box::new(move |cached| {
+            if enhancer.model.is_file() && enhancer.server.is_file() {
+                let _ = prepare(cached, &enhancer);
+            } else {
+                *cached = None;
+            }
+        }));
+    }
+
+    pub fn run(
+        &self,
+        enhancer: Enhancer,
+        raw: String,
+        mut preview: impl FnMut(&str) + Send + 'static,
+    ) -> Result<String> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        self.tasks
+            .send(Box::new(move |cached| {
+                let result =
+                    prepare(cached, &enhancer).and_then(|ready| ready.run(&raw, &mut preview));
+                if result.is_err() {
+                    *cached = None;
+                }
+                let _ = sender.send(result);
+            }))
+            .map_err(|_| anyhow::anyhow!("Cleanup service stopped."))?;
+        receiver.recv().context("Cleanup service stopped.")?
+    }
+}
+
+fn prepare<'a>(
+    cached: &'a mut Option<(Enhancer, Ready)>,
+    enhancer: &Enhancer,
+) -> Result<&'a mut Ready> {
+    let reuse = match cached.as_mut() {
+        Some((config, ready)) if config == enhancer => ready.server.0.try_wait()?.is_none(),
+        _ => false,
+    };
+    if !reuse {
+        *cached = None;
+        *cached = Some((enhancer.clone(), enhancer.start()?));
+    }
+    Ok(&mut cached.as_mut().expect("prepared cleanup engine").1)
+}
+
+#[derive(Default)]
+struct CompletionStream {
+    line: Vec<u8>,
+    reply: String,
+    stopped: bool,
+}
+
+impl CompletionStream {
+    fn feed(&mut self, chunk: &[u8], preview: &mut impl FnMut(&str)) -> Result<()> {
+        for part in chunk.split_inclusive(|&byte| byte == b'\n') {
+            self.line.extend_from_slice(part);
+            if !part.ends_with(b"\n") {
+                continue;
+            }
+            if let Some(data) = self.line.strip_prefix(b"data:") {
+                let data = data.trim_ascii();
+                if !data.is_empty() && data != b"[DONE]" {
+                    let event: Value = serde_json::from_slice(data)?;
+                    ensure!(
+                        event["stop_type"] != "limit"
+                            && event["stopped_limit"] != true
+                            && event["truncated"] != true,
+                        "The enhancement was cut short."
+                    );
+                    let content = event["content"]
+                        .as_str()
+                        .context("Invalid cleanup stream event.")?;
+                    if !content.is_empty() {
+                        self.reply.push_str(content);
+                        preview(&self.reply);
+                    }
+                    self.stopped |= event["stop"] == true;
+                }
+            }
+            self.line.clear();
+        }
+        Ok(())
+    }
+
+    fn finish(self, raw: &str) -> Result<String> {
+        ensure!(self.stopped, "The local cleanup stream ended early.");
+        usable_reply(raw, &self.reply).context("The local model returned an unusable rewrite.")
+    }
+}
+
+struct Server(Child, #[allow(dead_code)] crate::child::Job);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn clean_reply(reply: &str) -> String {
+    STOP_TOKENS
+        .iter()
+        .filter(|&&token| token != "\n\n")
+        .fold(reply.to_owned(), |text, token| text.replace(token, ""))
+}
+
+fn usable_reply(raw: &str, reply: &str) -> Option<String> {
+    let cleaned = clean_reply(reply);
+    let cleaned = cleaned.trim();
+    let original = raw.chars().count();
+    let rewritten = cleaned.chars().count();
+    if rewritten == 0 || rewritten * 5 < original * 2 || rewritten * 5 > original * 11 + 200 {
+        return None;
+    }
+    Some(cleaned.to_owned())
+}
+
+struct HttpHandle(*mut c_void);
+
+impl HttpHandle {
+    fn new(handle: *mut c_void) -> Result<Self> {
+        if handle.is_null() {
+            return Err(Error::from_win32().into());
+        }
+        Ok(Self(handle))
+    }
+}
+
+impl Drop for HttpHandle {
+    fn drop(&mut self) {
+        let _ = unsafe { WinHttpCloseHandle(self.0) };
+    }
+}
+
+fn request(
+    port: u16,
+    key: &str,
+    method: PCWSTR,
+    route: PCWSTR,
+    body: &[u8],
+    timeout: i32,
+    mut on_chunk: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<u32> {
+    unsafe {
+        let session = HttpHandle::new(WinHttpOpen(
+            w!("Wispr Broke"),
+            WINHTTP_ACCESS_TYPE_NO_PROXY,
+            None,
+            None,
+            0,
+        ))?;
+        WinHttpSetTimeouts(session.0, 500, 500, timeout, timeout)?;
+        let connection = HttpHandle::new(WinHttpConnect(session.0, w!("127.0.0.1"), port, 0))?;
+        let request = HttpHandle::new(WinHttpOpenRequest(
+            connection.0,
+            method,
+            route,
+            None,
+            None,
+            std::ptr::null(),
+            WINHTTP_OPEN_REQUEST_FLAGS(0),
+        ))?;
+        let disabled = WINHTTP_DISABLE_REDIRECTS;
+        WinHttpSetOption(
+            Some(request.0),
+            WINHTTP_OPTION_DISABLE_FEATURE,
+            Some(&disabled.to_le_bytes()),
+        )?;
+        let headers = format!("Content-Type: application/json\r\nAuthorization: Bearer {key}\r\n")
+            .encode_utf16()
+            .collect::<Vec<_>>();
+        let payload = (!body.is_empty()).then(|| body.as_ptr().cast());
+        WinHttpSendRequest(
+            request.0,
+            Some(&headers),
+            payload,
+            body.len() as u32,
+            body.len() as u32,
+            0,
+        )?;
+        WinHttpReceiveResponse(request.0, std::ptr::null_mut())?;
+        let mut status = 0u32;
+        let mut size = 4;
+        WinHttpQueryHeaders(
+            request.0,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            None,
+            Some((&mut status as *mut u32).cast()),
+            &mut size,
+            std::ptr::null_mut(),
+        )?;
+        if status != 200 {
+            return Ok(status);
+        }
+        let mut received = 0usize;
+        let mut buffer = [0u8; 4096];
+        loop {
+            // Query the readable size so a short SSE event is delivered without waiting for
+            // WinHttpReadData to fill the whole buffer.
+            let mut available = 0;
+            WinHttpQueryDataAvailable(request.0, &mut available)?;
+            let mut read = 0;
+            WinHttpReadData(
+                request.0,
+                buffer.as_mut_ptr().cast(),
+                available.clamp(1, buffer.len() as u32),
+                &mut read,
+            )?;
+            if read == 0 {
+                break;
+            }
+            received += read as usize;
+            ensure!(
+                received <= 1024 * 1024,
+                "Local engine response was too large."
+            );
+            on_chunk(&buffer[..read as usize])?;
+        }
+        Ok(status)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "Requires the locally configured cleanup model and llama-server"]
+    fn local_cleanup_reuses_server_between_requests() {
+        let settings = crate::settings::Settings::load().unwrap();
+        let enhancer = Enhancer {
+            model: settings.enhancer_model,
+            server: settings.llama_server,
+        };
+        let mut cached = None;
+        let raw = "um we should move the meeting to friday afternoon";
+        let started = Instant::now();
+        let ready = prepare(&mut cached, &enhancer).unwrap();
+        let pid = ready.server.0.id();
+        assert!(!ready.run(raw, |_| {}).unwrap().is_empty());
+        eprintln!("Cleanup cold load and generation: {:?}", started.elapsed());
+        let started = Instant::now();
+        let ready = prepare(&mut cached, &enhancer).unwrap();
+        assert_eq!(ready.server.0.id(), pid);
+        assert!(!ready.run(raw, |_| {}).unwrap().is_empty());
+        eprintln!("Cleanup warm generation: {:?}", started.elapsed());
+        ready.server.0.kill().unwrap();
+        ready.server.0.wait().unwrap();
+        let ready = prepare(&mut cached, &enhancer).unwrap();
+        assert_ne!(ready.server.0.id(), pid);
+    }
+
+    #[test]
+    fn previews_split_stream_events_before_completion() {
+        let mut stream = CompletionStream::default();
+        let mut previews = Vec::new();
+        let events =
+            "data: {\"content\":\"Café\",\"stop\":false}\r\n\r\ndata: {\"content\":\" time\"}\n\n";
+        for byte in events.as_bytes().chunks(1) {
+            stream
+                .feed(byte, &mut |text| previews.push(text.to_owned()))
+                .unwrap();
+        }
+        assert_eq!(previews, ["Café", "Café time"]);
+        stream
+            .feed(b"data: {\"content\":\"\",\"stop\":true}\n\n", &mut |_| {})
+            .unwrap();
+        assert_eq!(stream.finish("cafe time").unwrap(), "Café time");
+    }
+
+    #[test]
+    fn interrupted_or_token_limited_cleanup_cannot_be_inserted() {
+        for terminal in [
+            "",
+            "data: {\"content\":\"\",\"stop\":true,\"stop_type\":\"limit\"}\n\n",
+        ] {
+            let mut stream = CompletionStream::default();
+            stream
+                .feed(b"data: {\"content\":\"Hello\"}\n\n", &mut |_| {})
+                .unwrap();
+            let result = stream
+                .feed(terminal.as_bytes(), &mut |_| {})
+                .and_then(|_| stream.finish("hello"));
+            assert!(result.is_err());
+        }
+    }
+}

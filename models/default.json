@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "id": "whisper-tiny",
+  "name": "Whisper Tiny Q5_K_M",
+  "repository": "handy-computer/whisper-tiny-gguf",
+  "revision": "6687f30c99641ee265df421e582354adbc8848fc",
+  "filename": "whisper-tiny-Q5_K_M.gguf",
+  "size": 44211616,
+  "sha256": "72cfa8ee436a635a5b6fb373cc056a828b9efe96d32d6eb8769ed3cc5b429719",
+  "url": "https://huggingface.co/handy-computer/whisper-tiny-gguf/resolve/6687f30c99641ee265df421e582354adbc8848fc/whisper-tiny-Q5_K_M.gguf",
+  "modelCard": "https://huggingface.co/handy-computer/whisper-tiny-gguf/tree/6687f30c99641ee265df421e582354adbc8848fc"
+}

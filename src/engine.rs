@@ -1,0 +1,396 @@
+use crate::preview::Preview;
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+use std::{
+    io::{self, BufReader, BufWriter, Read, Write},
+    os::windows::process::CommandExt,
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::mpsc::{self, Receiver},
+    thread,
+    time::Duration,
+};
+use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+
+const MAX_JSON: usize = 4 * 1024 * 1024;
+
+type SpeechTask = Box<dyn FnOnce(&mut Option<Loaded>) + Send>;
+
+struct Loaded {
+    model: PathBuf,
+    worker: PathBuf,
+    engine: Engine,
+    streaming: bool,
+}
+
+#[derive(Clone)]
+pub struct Service {
+    tasks: mpsc::Sender<SpeechTask>,
+    idle_seconds: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+pub struct Recognition {
+    pub text: String,
+    pub audio: Vec<f32>,
+}
+
+impl Service {
+    pub fn start() -> Result<Self> {
+        let (tasks, receiver) = mpsc::channel::<SpeechTask>();
+        let idle_seconds = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let idle = idle_seconds.clone();
+        thread::Builder::new()
+            .name("speech-engine".into())
+            .spawn(move || {
+                let mut cached = None;
+                let mut last_use = std::time::Instant::now();
+                loop {
+                    match receiver.recv_timeout(Duration::from_secs(1)) {
+                        Ok(task) => {
+                            task(&mut cached);
+                            last_use = std::time::Instant::now();
+                        }
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            let seconds = idle.load(std::sync::atomic::Ordering::Relaxed);
+                            if seconds > 0 && last_use.elapsed().as_secs() >= seconds {
+                                cached = None;
+                            }
+                        }
+                    }
+                }
+            })?;
+        Ok(Self {
+            tasks,
+            idle_seconds,
+        })
+    }
+
+    pub fn set_idle_minutes(&self, minutes: u32) {
+        self.idle_seconds.store(
+            u64::from(minutes) * 60,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
+    pub fn warm(&self, worker: PathBuf, model: PathBuf) {
+        let _ = self.tasks.send(Box::new(move |cached| {
+            if model.is_file() {
+                let _ = prepare(cached, &worker, &model);
+            } else {
+                *cached = None;
+            }
+        }));
+    }
+
+    pub fn run(
+        &self,
+        worker: PathBuf,
+        model: PathBuf,
+        packets: Receiver<crate::audio::AudioPacket>,
+        preferences: crate::preferences::Preferences,
+        update: impl FnMut(Preview) + Send + 'static,
+    ) -> Result<Recognition> {
+        let (sender, receiver) = mpsc::channel();
+        self.tasks
+            .send(Box::new(move |cached| {
+                let mut audio = Vec::new();
+                let packets = packets.into_iter().inspect(|packet| {
+                    if let Ok(samples) = packet {
+                        audio.extend_from_slice(samples);
+                    }
+                });
+                let result = prepare(cached, &worker, &model)
+                    .and_then(|loaded| {
+                        loaded.engine.preferences = preferences;
+                        loaded.engine.transcribe(loaded.streaming, packets, update)
+                    })
+                    .map(|text| Recognition { text, audio });
+                if result.is_err() {
+                    *cached = None;
+                }
+                let _ = sender.send(result);
+            }))
+            .map_err(|_| anyhow::anyhow!("Speech service stopped."))?;
+        receiver.recv().context("Speech service stopped.")?
+    }
+}
+
+fn prepare<'a>(
+    cached: &'a mut Option<Loaded>,
+    worker: &Path,
+    model: &Path,
+) -> Result<&'a mut Loaded> {
+    let reuse = match cached.as_mut() {
+        Some(loaded) if loaded.model == model && loaded.worker == worker => {
+            loaded.engine.child.try_wait()?.is_none()
+        }
+        _ => false,
+    };
+    if !reuse {
+        *cached = None;
+        let mut engine = Engine::start(worker)?;
+        let streaming = engine.load(model)?;
+        *cached = Some(Loaded {
+            model: model.to_owned(),
+            worker: worker.to_owned(),
+            engine,
+            streaming,
+        });
+    }
+    Ok(cached.as_mut().expect("prepared speech engine"))
+}
+
+pub struct Engine {
+    child: Child,
+    _job: crate::child::Job,
+    input: BufWriter<ChildStdin>,
+    output: Receiver<Result<Value>>,
+    preferences: crate::preferences::Preferences,
+}
+
+impl Engine {
+    pub fn transcribe(
+        &mut self,
+        streaming: bool,
+        packets: impl IntoIterator<Item = crate::audio::AudioPacket>,
+        mut update: impl FnMut(Preview),
+    ) -> Result<String> {
+        if !streaming {
+            if !self.preferences.long_audio_chunking {
+                let samples = packets.into_iter().collect::<Result<Vec<_>>>()?.concat();
+                if self.preferences.voice_activity_detection
+                    && !samples.iter().any(|sample| sample.abs() >= 0.005)
+                {
+                    return Ok(String::new());
+                }
+                return self.run(&samples);
+            }
+            let detect_voice = self.preferences.voice_activity_detection;
+            return crate::live_speech::recognize(
+                packets,
+                |samples| self.run(samples),
+                update,
+                detect_voice,
+            );
+        }
+        self.begin_stream()?;
+        let mut audible = false;
+        for packet in packets {
+            let samples = packet?;
+            audible |= samples.iter().any(|sample| sample.abs() >= 0.005);
+            if let Some(preview) = self.feed(&samples)? {
+                update(preview);
+            }
+        }
+        // Finalize even silence so the cached engine has no active stream on reuse.
+        let text = self.finish()?;
+        Ok(if audible || !self.preferences.voice_activity_detection {
+            text
+        } else {
+            String::new()
+        })
+    }
+
+    pub fn start(worker: &Path) -> Result<Self> {
+        ensure!(
+            is_x86_feature_detected!("avx2")
+                && is_x86_feature_detected!("fma")
+                && is_x86_feature_detected!("bmi2")
+                && is_x86_feature_detected!("f16c"),
+            "The bundled speech engine requires an x64 CPU with AVX2, FMA, BMI2 and F16C."
+        );
+        let job = crate::child::Job::new()?;
+        let mut child = Command::new(worker)
+            .arg("--cpu-only")
+            .creation_flags(CREATE_NO_WINDOW.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .with_context(|| format!("Could not start {}", worker.display()))?;
+        job.attach(&mut child)?;
+        let input = BufWriter::new(child.stdin.take().expect("piped worker input"));
+        let mut stdout = BufReader::new(child.stdout.take().expect("piped worker output"));
+        let (sender, output) = mpsc::sync_channel(1);
+        let mut engine = Self {
+            child,
+            _job: job,
+            input,
+            output,
+            preferences: Default::default(),
+        };
+        thread::Builder::new()
+            .name("speech-worker-output".into())
+            .spawn(move || {
+                loop {
+                    let response = read_response(&mut stdout);
+                    let terminal = response.is_err();
+                    if sender.send(response).is_err() || terminal {
+                        break;
+                    }
+                }
+            })?;
+        let hello = engine.request(json!({"Hello": {"list_devices": false}}), &[], 15)?;
+        ensure!(hello.get("Hello").is_some(), "Incompatible speech worker.");
+        Ok(engine)
+    }
+
+    pub fn load(&mut self, model: &Path) -> Result<bool> {
+        let loaded = self.request(
+            json!({"Load": {"path": model, "backend": "Cpu", "device": "Auto"}}),
+            &[],
+            90,
+        )?;
+        loaded["Loaded"]["capabilities"]["supports_streaming"]
+            .as_bool()
+            .context("Unexpected response when loading the speech model.")
+    }
+
+    pub fn run(&mut self, pcm: &[f32]) -> Result<String> {
+        let response = self.request(json!({"Run": {"options": self.run_options()}}), pcm, 90)?;
+        let text = response["Transcript"]["text"]
+            .as_str()
+            .context("Unexpected Whisper transcript response.")?;
+        Ok(text.trim().to_owned())
+    }
+
+    pub fn begin_stream(&mut self) -> Result<()> {
+        let response = self.request(
+            json!({"StreamBegin": {"run": self.run_options(), "stream": {}}}),
+            &[],
+            15,
+        )?;
+        ensure!(
+            response == "Ok",
+            "Unexpected response when starting dictation."
+        );
+        Ok(())
+    }
+
+    fn run_options(&self) -> Value {
+        json!({
+            "language": if self.preferences.preferred_languages.len() == 1 { self.preferences.preferred_languages.first() } else { None },
+            "vocabulary": self.preferences.custom_words,
+        })
+    }
+
+    pub fn feed(&mut self, samples: &[f32]) -> Result<Option<Preview>> {
+        let response = self.request(json!("Feed"), samples, 30)?;
+        let text = response
+            .get("Fed")
+            .context("Unexpected speech stream response.")?;
+        Ok(text["text"].as_object().map(|text| Preview {
+            settled: text
+                .get("committed")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            pending: text
+                .get("tentative")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        }))
+    }
+
+    pub fn finish(&mut self) -> Result<String> {
+        let response = self.request(json!({"Finalize": {"want_language": false}}), &[], 30)?;
+        let text = response["Finalized"]["text"]["full"]
+            .as_str()
+            .context("Unexpected final transcript response.")?;
+        Ok(text.trim().to_owned())
+    }
+
+    fn request(&mut self, message: Value, pcm: &[f32], timeout: u64) -> Result<Value> {
+        let bytes = serde_json::to_vec(&message)?;
+        self.input.write_all(&(bytes.len() as u32).to_le_bytes())?;
+        self.input.write_all(&bytes)?;
+        self.input
+            .write_all(&((pcm.len() * 4) as u32).to_le_bytes())?;
+        for sample in pcm {
+            self.input.write_all(&sample.to_le_bytes())?;
+        }
+        self.input.flush()?;
+        let response = self
+            .output
+            .recv_timeout(Duration::from_secs(timeout))
+            .context("The speech worker stopped responding.")??;
+        if let Some(message) = response["Error"].as_str() {
+            bail!("{message}");
+        }
+        Ok(response)
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn read_response(reader: &mut impl Read) -> Result<Value> {
+    let mut length = [0; 4];
+    reader
+        .read_exact(&mut length)
+        .context("The speech worker closed its output.")?;
+    let size = u32::from_le_bytes(length) as usize;
+    ensure!(size <= MAX_JSON, "Invalid speech worker frame length.");
+    let mut bytes = vec![0; size];
+    reader.read_exact(&mut bytes)?;
+    reader.read_exact(&mut length)?;
+    if u32::from_le_bytes(length) != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "unexpected audio in worker response",
+        )
+        .into());
+    }
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "Requires the locally configured speech model and bundled worker"]
+    fn local_speech_reuses_engine_after_silence_and_recovers_from_exit() {
+        let settings = crate::settings::Settings::load().unwrap();
+        let worker =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("engine/bin/wispr-broke-stt-worker.exe");
+        let model = settings.speech_path();
+        let mut cached = None;
+        let started = std::time::Instant::now();
+        let loaded = prepare(&mut cached, &worker, &model).unwrap();
+        let pid = loaded.engine.child.id();
+        let silent = || [Ok(vec![0.0; crate::audio::RATE / 10])];
+        assert_eq!(
+            loaded
+                .engine
+                .transcribe(loaded.streaming, silent(), |_| {})
+                .unwrap(),
+            ""
+        );
+        eprintln!(
+            "Speech cold load and silent session: {:?}",
+            started.elapsed()
+        );
+        let started = std::time::Instant::now();
+        let loaded = prepare(&mut cached, &worker, &model).unwrap();
+        assert_eq!(loaded.engine.child.id(), pid);
+        assert_eq!(
+            loaded
+                .engine
+                .transcribe(loaded.streaming, silent(), |_| {})
+                .unwrap(),
+            ""
+        );
+        eprintln!("Speech warm silent session: {:?}", started.elapsed());
+        loaded.engine.child.kill().unwrap();
+        loaded.engine.child.wait().unwrap();
+        let loaded = prepare(&mut cached, &worker, &model).unwrap();
+        assert_ne!(loaded.engine.child.id(), pid);
+    }
+}

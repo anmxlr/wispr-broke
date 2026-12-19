@@ -1,0 +1,1521 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import * as Tooltip from "@radix-ui/react-tooltip";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isTauri } from "@tauri-apps/api/core";
+import { Autosave, type SaveStatus } from "./autosave";
+import {
+  AudioLines,
+  TextCursorInput,
+  CircleStop,
+  Headphones,
+  SlidersHorizontal,
+  Keyboard,
+  Monitor,
+  Archive,
+  Type,
+  CornerDownLeft,
+  Folder,
+  History,
+  Cpu,
+  Settings2,
+  Info,
+  Plus,
+  X,
+  FolderOpen,
+  FileAudio,
+  Copy,
+  Star,
+  RotateCcw,
+  Trash2,
+  Search,
+  Download,
+  Check,
+  LoaderCircle,
+  ExternalLink,
+  Heart,
+  Mic,
+  Sparkles,
+} from "lucide-react";
+import {
+  api,
+  audioUrl,
+  chooseFile,
+  fileName,
+  samePath,
+  sizeLabel,
+  type CatalogItem,
+  type Devices,
+  type HistoryItem,
+  type Library,
+  type ModelKind,
+  type Preferences,
+  type Snapshot,
+} from "./api";
+import {
+  Dropdown,
+  Tip,
+  Reset,
+  Row,
+  Section,
+  ShortcutInput,
+  Toggle,
+} from "./components";
+
+import logoDark from "./assets/brand/logo-dark.svg";
+import logoLight from "./assets/brand/logo-light.svg";
+import appIconDark from "./assets/brand/app-icon-dark.svg";
+import appIconLight from "./assets/brand/app-icon-light.svg";
+
+function BrandLogo({ className = "" }: { className?: string }) {
+  return (
+    <div className={`brand ${className}`} aria-label="Wispr Broke">
+      <img className="brand-dark" src={logoDark} alt="" aria-hidden="true" />
+      <img className="brand-light" src={logoLight} alt="" aria-hidden="true" />
+    </div>
+  );
+}
+
+function CreatorLink({ onOpen }: { onOpen: () => void }) {
+  return (
+    <a
+      className="creator-link"
+      href="https://anmxlr.dev"
+      title="anmxlr.dev"
+      onClick={(event) => {
+        event.preventDefault();
+        onOpen();
+      }}
+    >
+      Made by <span>anmxlr</span>
+      <ExternalLink size={11} aria-hidden="true" />
+    </a>
+  );
+}
+
+const wave = [
+  6, 10, 5, 14, 22, 12, 34, 50, 22, 36, 16, 9, 20, 41, 72, 50, 86, 59, 32, 18,
+  23, 10, 7, 15, 27, 44, 23, 58, 93, 70, 46, 66, 38, 23, 18, 29, 15, 9, 18, 31,
+  20, 45, 62, 39, 28, 17, 26, 13, 8, 12, 6,
+];
+const pageDescriptions = {
+  General: "Set up your keyboard shortcuts and audio devices.",
+  History: "Saved recordings and transcripts, kept on this device.",
+  Models: "Choose the local models for dictation and cleanup.",
+  Advanced: "Control startup, text output, transcription, and storage.",
+  About: "Local dictation, made for your desktop.",
+};
+
+type Page = "General" | "History" | "Models" | "Advanced" | "About";
+const navigation = [
+  { name: "General", icon: AudioLines },
+  { name: "History", icon: History },
+  { name: "Models", icon: Cpu },
+  { name: "Advanced", icon: Settings2 },
+  { name: "About", icon: Info },
+] as const;
+const options = (values: [string, string][]) =>
+  values.map(([value, label]) => ({ value, label }));
+
+export default function App() {
+  const [draft, setDraft] = useState<Snapshot>();
+  useEffect(() => {
+    if (draft) void api("ui_ready").catch(() => {});
+  }, [Boolean(draft)]);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>({ state: "idle" });
+  const [savedHistoryLimit, setSavedHistoryLimit] = useState<number>();
+  const autosave = useRef<Autosave<Snapshot> | null>(null);
+  if (!autosave.current)
+    autosave.current = new Autosave(async (value) => {
+      const saved = await api<Snapshot>("save", value);
+      setSavedHistoryLimit(saved.preferences.historyLimit);
+      return saved;
+    }, setSaveStatus);
+  const [page, setPage] = useState<Page>("General");
+  const [devices, setDevices] = useState<Devices>({ inputs: [], outputs: [] });
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const scroller = useRef<HTMLElement>(null);
+  const scrollPositions = useRef<Partial<Record<Page, number>>>({});
+  const report = useCallback((error: unknown) => {
+    setError(String(error));
+    setNotice("");
+  }, []);
+  const notify = useCallback((text: string) => {
+    setNotice(text);
+    setError("");
+  }, []);
+
+  useEffect(() => {
+    const saver = autosave.current!;
+    let unlisten: (() => void) | undefined;
+    let ended = false;
+    let closing = false;
+    if (isTauri()) {
+      void getCurrentWindow()
+        .onCloseRequested(async (event) => {
+          if (closing) {
+            event.preventDefault();
+            return;
+          }
+          closing = true;
+          if (document.activeElement instanceof HTMLElement)
+            document.activeElement.blur();
+          if (!(await saver.flush())) {
+            closing = false;
+            event.preventDefault();
+          }
+        })
+        .then((stop) => {
+          if (ended) stop();
+          else unlisten = stop;
+        })
+        .catch(report);
+    }
+    return () => {
+      ended = true;
+      unlisten?.();
+      saver.dispose();
+    };
+  }, [report]);
+
+  const refreshDevices = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      setDevices(await api<Devices>("devices"));
+    } catch (error) {
+      report(error);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [report]);
+  const load = useCallback(async () => {
+    try {
+      const value = await api<Snapshot>("load");
+      setDraft(value);
+      autosave.current!.initialize(value);
+      setSavedHistoryLimit(value.preferences.historyLimit);
+    } catch (error) {
+      report(error);
+    }
+  }, [report]);
+  useEffect(() => {
+    void load();
+    void refreshDevices();
+  }, [load, refreshDevices]);
+  useEffect(() => {
+    if (!draft) return;
+    const media = window.matchMedia("(prefers-color-scheme: light)");
+    const apply = () => {
+      document.documentElement.dataset.theme =
+        draft.preferences.appTheme === "system"
+          ? media.matches
+            ? "light"
+            : "dark"
+          : draft.preferences.appTheme;
+    };
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, [draft?.preferences.appTheme]);
+  useEffect(() => {
+    if (scroller.current)
+      scroller.current.scrollTop = scrollPositions.current[page] || 0;
+  }, [page]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 4500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  if (!draft)
+    return (
+      <div className="loading-screen">
+        <BrandLogo />
+        {error ? (
+          <>
+            <p role="alert">{error}</p>
+            <button
+              onClick={() => {
+                setError("");
+                void load();
+              }}
+            >
+              Try again
+            </button>
+          </>
+        ) : (
+          <>
+            <LoaderCircle className="spinning" />
+            <p>Opening your settings…</p>
+          </>
+        )}
+      </div>
+    );
+  const p = draft.preferences;
+  const changeDraft = (edit: (current: Snapshot) => Snapshot) => {
+    const current = autosave.current!.value;
+    if (!current) return;
+    const next = edit(current);
+    autosave.current!.update(next);
+    setDraft(next);
+  };
+  const update = <K extends keyof Preferences>(key: K, value: Preferences[K]) =>
+    changeDraft((current) => ({
+      ...current,
+      preferences: { ...current.preferences, [key]: value },
+    }));
+  const selectPath = (
+    key: "speechModel" | "enhancerModel" | "llamaServer",
+    value: string,
+  ) => changeDraft((current) => ({ ...current, [key]: value }));
+  function changePage(next: Page) {
+    scrollPositions.current[page] = scroller.current?.scrollTop || 0;
+    setPage(next);
+    setError("");
+  }
+  const openLocation = (target: string) =>
+    void api("open", { target }).catch(report);
+  const toggleRow = (key: keyof Preferences, label: string, help: string) => (
+    <Row key={key} label={label} help={help}>
+      <Toggle
+        label={label}
+        checked={Boolean(p[key])}
+        onChange={(value) => update(key, value)}
+      />
+    </Row>
+  );
+  const selectRow = (
+    key: keyof Preferences,
+    label: string,
+    values: [string, string][],
+    help: string,
+  ) => (
+    <Row key={key} label={label} help={help}>
+      <Dropdown
+        label={label}
+        value={p[key] as string | number}
+        onChange={(value) =>
+          update(key, typeof p[key] === "number" ? Number(value) : value)
+        }
+        options={options(values)}
+      />
+    </Row>
+  );
+
+  let content: ReactNode;
+  switch (page) {
+    case "General": {
+      const microphone =
+        devices.inputs.find((device) => device.id === p.microphone) ||
+        devices.inputs.find((device) => device.isDefault);
+      const channelOptions = [
+        { value: "0", label: "Average all channels" },
+        ...Array.from({ length: microphone?.channels || 2 }, (_, index) => ({
+          value: String(index + 1),
+          label: `Channel ${index + 1}`,
+        })),
+      ];
+      const deviceOptions = (input: boolean) => {
+        const values = (input ? devices.inputs : devices.outputs).map(
+          (device) => ({ value: device.id, label: device.name }),
+        );
+        const selected = input ? p.microphone : p.outputDevice;
+        if (selected && !values.some((item) => item.value === selected))
+          values.push({ value: selected, label: "Unavailable device" });
+        return [{ value: "default", label: "Default" }, ...values];
+      };
+      content = (
+        <>
+          <section className="key-section">
+            <div className="key-heading">
+              <h2>
+                <Keyboard size={20} />
+                Shortcuts
+              </h2>
+              {selectRow(
+                "shortcutBehavior",
+                "Shortcut behavior",
+                [
+                  ["auto", "Auto"],
+                  ["hold", "Hold to talk"],
+                  ["toggle", "Tap to toggle"],
+                ],
+                "Auto supports a quick tap to toggle and a longer hold to talk.",
+              )}
+            </div>
+            <div className="key-grid">
+              <article className="key-card">
+                <Mic size={22} strokeWidth={1.7} />
+                <h3>
+                  Dictate
+                  <Tip text="Tap to start dictating, or hold to talk depending on your shortcut behavior." />
+                </h3>
+                <ShortcutInput
+                  label="Transcribe shortcut"
+                  value={p.transcribeShortcut}
+                  onChange={(value) => update("transcribeShortcut", value)}
+                  defaultValue={{ key: 32, modifiers: 2 }}
+                />
+              </article>
+              <article className="key-card">
+                <Sparkles size={22} strokeWidth={1.7} />
+                <h3>
+                  Dictate and clean
+                  <Tip text="Dictate and rewrite the transcript with your local cleanup model." />
+                </h3>
+                <ShortcutInput
+                  label="Cleanup shortcut"
+                  value={p.cleanupShortcut}
+                  onChange={(value) => update("cleanupShortcut", value)}
+                  defaultValue={{ key: 32, modifiers: 6 }}
+                />
+              </article>
+              <article className="key-card">
+                <TextCursorInput size={22} strokeWidth={1.7} />
+                <h3>
+                  Clean selected text
+                  <Tip text="Select text in another app, then press this shortcut to clean it locally. If nothing is selected, all text in the focused field is cleaned. The previous clipboard is preserved after successful insertion." />
+                </h3>
+                <ShortcutInput
+                  label="Selection cleanup shortcut"
+                  value={p.selectionCleanupShortcut}
+                  onChange={(value) =>
+                    update("selectionCleanupShortcut", value)
+                  }
+                  defaultValue={{ key: 32, modifiers: 3 }}
+                />
+              </article>
+              <article className="key-card">
+                <CircleStop size={22} strokeWidth={1.7} />
+                <h3>
+                  Cancel
+                  <Tip text="Cancel the current recording or cleanup." />
+                </h3>
+                <ShortcutInput
+                  label="Cancel shortcut"
+                  value={p.cancelShortcut}
+                  onChange={(value) => update("cancelShortcut", value)}
+                  defaultValue={{ key: 27, modifiers: 0 }}
+                />
+              </article>
+            </div>
+          </section>
+          <div className="split">
+            <Section title="Recording" icon={Mic}>
+              <Row
+                label="Microphone"
+                help="Use the system default microphone or choose a specific input device."
+              >
+                <Dropdown
+                  label="Microphone"
+                  value={p.microphone || "default"}
+                  onChange={(value) => {
+                    update("microphone", value === "default" ? "" : value);
+                    update("inputChannel", 0);
+                  }}
+                  options={deviceOptions(true)}
+                />
+                <Reset
+                  label="Refresh microphones"
+                  onClick={() => void refreshDevices()}
+                />
+              </Row>
+              <Row
+                label="Input channel"
+                help="Average the microphone channels or record one channel."
+              >
+                <Dropdown
+                  label="Input channel"
+                  value={p.inputChannel}
+                  onChange={(value) => update("inputChannel", Number(value))}
+                  options={channelOptions}
+                />
+              </Row>
+              {toggleRow(
+                "muteWhileRecording",
+                "Mute while recording",
+                "Mute other apps while recording, keep recording sounds audible, then restore audio.",
+              )}
+            </Section>
+            <Section title="Playback" icon={Headphones}>
+              {toggleRow(
+                "audioFeedback",
+                "Audio feedback",
+                "Play short sounds when recording starts and stops.",
+              )}
+              <Row
+                label="Output device"
+                help="Choose where recording feedback sounds play."
+                disabled={!p.audioFeedback}
+              >
+                <Dropdown
+                  label="Output device"
+                  value={p.outputDevice || "default"}
+                  onChange={(value) =>
+                    update("outputDevice", value === "default" ? "" : value)
+                  }
+                  options={deviceOptions(false)}
+                  disabled={!p.audioFeedback}
+                />
+                <button
+                  className="icon-button"
+                  aria-label="Refresh output devices"
+                  disabled={!p.audioFeedback || refreshing}
+                  onClick={() => void refreshDevices()}
+                >
+                  <RotateCcw size={17} />
+                </button>
+              </Row>
+              <Row label="Volume" disabled={!p.audioFeedback}>
+                <input
+                  aria-label="Feedback volume"
+                  className="range"
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={p.volume}
+                  disabled={!p.audioFeedback}
+                  onChange={(event) =>
+                    update("volume", Number(event.target.value))
+                  }
+                  style={
+                    {
+                      "--range-progress": `${p.volume}%`,
+                    } as React.CSSProperties
+                  }
+                />
+                <output className="volume-value">{p.volume}%</output>
+              </Row>
+            </Section>
+          </div>
+        </>
+      );
+      break;
+    }
+    case "History":
+      content = (
+        <HistoryPage
+          report={report}
+          notify={notify}
+          limit={savedHistoryLimit ?? p.historyLimit}
+        />
+      );
+      break;
+    case "Models":
+      content = (
+        <ModelsPage
+          draft={draft}
+          selectPath={selectPath}
+          report={report}
+          notify={notify}
+        />
+      );
+      break;
+    case "Advanced":
+      content = (
+        <>
+          <div className="split">
+            <div>
+              <Section title="App" icon={Monitor}>
+                {toggleRow(
+                  "startHidden",
+                  "Start hidden",
+                  "Start Wispr Broke in the tray with Settings closed.",
+                )}
+                {toggleRow(
+                  "launchOnStartup",
+                  "Launch on startup",
+                  "Start Wispr Broke when you sign in to Windows.",
+                )}
+                {toggleRow(
+                  "showTrayIcon",
+                  "Show tray icon",
+                  "Keep Wispr Broke accessible from the Windows notification area.",
+                )}
+                {selectRow(
+                  "overlay",
+                  "Overlay",
+                  [
+                    ["live", "Live"],
+                    ["status", "Status only"],
+                    ["hidden", "Hidden"],
+                  ],
+                  "Show live words, status messages, or hide the notch.",
+                )}
+                {selectRow(
+                  "overlayPosition",
+                  "Overlay position",
+                  [
+                    ["top", "Top"],
+                    ["bottom", "Bottom"],
+                  ],
+                  "Position the notch at the top or bottom of your screen.",
+                )}
+                {selectRow(
+                  "unloadMinutes",
+                  "Unload models",
+                  [
+                    ["0", "Never"],
+                    ["1", "After 1 minute"],
+                    ["5", "After 5 minutes"],
+                    ["15", "After 15 minutes"],
+                    ["30", "After 30 minutes"],
+                    ["60", "After 1 hour"],
+                    ...(![0, 1, 5, 15, 30, 60].includes(p.unloadMinutes)
+                      ? [
+                          [
+                            String(p.unloadMinutes),
+                            `After ${p.unloadMinutes} minutes`,
+                          ] as [string, string],
+                        ]
+                      : []),
+                  ],
+                  "Unload inactive models to release memory. Reloading adds a delay to the next request.",
+                )}
+              </Section>
+              <Section title="History" icon={Archive}>
+                <Row
+                  label="History limit"
+                  help="Keep this many recordings, including favorites. Set 0 to disable audio history. A lower limit deletes older entries after you finish editing."
+                >
+                  <HistoryLimitInput
+                    value={p.historyLimit}
+                    onChange={(value) => update("historyLimit", value)}
+                  />
+                  <span className="muted">entries</span>
+                </Row>
+              </Section>
+            </div>
+            <div>
+              <Section title="Output" icon={CornerDownLeft}>
+                {selectRow(
+                  "pasteMethod",
+                  "Paste method",
+                  [
+                    ["direct", "Direct typing"],
+                    ["clipboard", "Clipboard (Ctrl+V)"],
+                  ],
+                  "Insert text into the focused application using typing or the clipboard.",
+                )}
+                <Row
+                  label="Clipboard handling"
+                  help="Successful insertion preserves your previous clipboard. If insertion fails, the result stays on the clipboard for manual pasting."
+                >
+                  <span>Automatic</span>
+                </Row>
+                {selectRow(
+                  "autoSubmit",
+                  "Auto submit",
+                  [
+                    ["off", "Off"],
+                    ["enter", "Enter"],
+                    ["controlEnter", "Ctrl+Enter"],
+                  ],
+                  "Optionally send Enter or Ctrl+Enter after inserting the text.",
+                )}
+              </Section>
+              <Section title="Transcription" icon={Type}>
+                {toggleRow(
+                  "voiceActivityDetection",
+                  "Voice activity detection",
+                  "Skip silent audio when supported by the transcription engine.",
+                )}
+                {toggleRow(
+                  "longAudioChunking",
+                  "Long audio chunking",
+                  "Split long audio at pauses for supported batch transcription models.",
+                )}
+                <Row
+                  label="Custom words"
+                  help="Names and phrases to help supported transcription engines recognize your vocabulary."
+                >
+                  <WordEditor
+                    words={p.customWords}
+                    onChange={(value) => update("customWords", value)}
+                  />
+                </Row>
+                {toggleRow(
+                  "appendTrailingSpace",
+                  "Append trailing space",
+                  "Add a space after inserted text.",
+                )}
+              </Section>
+            </div>
+          </div>
+        </>
+      );
+      break;
+    case "About":
+      content = (
+        <>
+          <div className="about-layout">
+            <div>
+              <div className="about-identity">
+                <div className="about-mark">
+                  <img className="brand-dark" src={appIconDark} alt="" />
+                  <img className="brand-light" src={appIconLight} alt="" />
+                </div>
+                <div>
+                  <h2>Wispr Broke</h2>
+                  <p>Offline dictation. Local cleanup. All yours.</p>
+                  <span className="identity-version">
+                    Version {draft.version}
+                  </span>
+                  <div className="about-creator">
+                    <CreatorLink onOpen={() => openLocation("creator")} />
+                  </div>
+                </div>
+              </div>
+              <Section title="Acknowledgments">
+                <div className="acknowledgments">
+                  <strong>Built for your voice. Runs on your device.</strong>
+                  <p>
+                    Wispr Broke’s local speech recognition and cleanup use
+                    transcribe.cpp, ggml, and llama.cpp. The Settings interface
+                    uses Tauri, React, and Radix UI.
+                  </p>
+                  <p>
+                    Thank you to the open-source contributors behind these
+                    projects.
+                  </p>
+                </div>
+              </Section>
+            </div>
+            <div>
+              <Section title="Application" icon={SlidersHorizontal}>
+                <Row
+                  label="Application language"
+                  help="The interface is currently available in English."
+                >
+                  <Dropdown
+                    label="Application language"
+                    value="en"
+                    onChange={() => {}}
+                    options={[{ value: "en", label: "English (English)" }]}
+                  />
+                </Row>
+                {selectRow(
+                  "appTheme",
+                  "Application theme",
+                  [
+                    ["dark", "Dark"],
+                    ["light", "Light"],
+                    ["system", "System"],
+                  ],
+                  "Choose your preferred appearance. Changes save automatically.",
+                )}
+                <Row label="Version">
+                  <span className="monospace">v{draft.version}</span>
+                </Row>
+                <Row
+                  label="Support development"
+                  help="Open Razorpay in your browser to support Wispr Broke."
+                >
+                  <button
+                    className="primary"
+                    onClick={() => openLocation("donate")}
+                  >
+                    <Heart size={15} />
+                    Donate
+                  </button>
+                </Row>
+                <Row label="Source code">
+                  <button onClick={() => openLocation("source")}>
+                    View on GitHub
+                    <ExternalLink size={14} />
+                  </button>
+                </Row>
+              </Section>
+              <Section title="Local files" icon={Folder}>
+                <Row
+                  label="App data directory"
+                  detail={<span className="path">{draft.root}</span>}
+                >
+                  <button onClick={() => openLocation("root")}>
+                    <FolderOpen size={15} />
+                    Open
+                  </button>
+                </Row>
+                <Row
+                  label="Log directory"
+                  detail={<span className="path">{draft.logs}</span>}
+                >
+                  <button onClick={() => openLocation("logs")}>
+                    <FolderOpen size={15} />
+                    Open
+                  </button>
+                </Row>
+              </Section>
+            </div>
+          </div>
+        </>
+      );
+      break;
+  }
+
+  return (
+    <Tooltip.Provider delayDuration={350}>
+      <div className="app-shell">
+        <header className="topbar">
+          <BrandLogo />
+          <nav aria-label="Settings sections">
+            {navigation.map(({ name, icon: Icon }) => (
+              <button
+                key={name}
+                className={`nav-item${page === name ? " active" : ""}`}
+                aria-current={page === name ? "page" : undefined}
+                onClick={() => changePage(name)}
+              >
+                {name === "General" ? (
+                  <span className="voice-mark" aria-hidden="true" />
+                ) : (
+                  <Icon size={17} strokeWidth={1.8} />
+                )}
+                <span>{name}</span>
+              </button>
+            ))}
+          </nav>
+        </header>
+        <main
+          className="content-scroll"
+          ref={scroller}
+          aria-label={`${page} settings`}
+        >
+          <div className="content" data-page={page} key={page}>
+            <header className="page-heading">
+              <h1 className="page-title">{page}</h1>
+              <p>{pageDescriptions[page]}</p>
+              <div className="wave-print" aria-hidden="true">
+                {wave.map((height, i) => (
+                  <i key={i} style={{ height: height + "%" }} />
+                ))}
+              </div>
+            </header>
+            {content}
+          </div>
+        </main>
+        <footer className="footer">
+          <button
+            className="footer-model"
+            onClick={() => changePage("Models")}
+            title={draft.speechModel}
+          >
+            <Cpu size={14} />
+            <span>{fileName(draft.speechModel).replace(/\.gguf$/i, "")}</span>
+          </button>
+          <span className="version">v{draft.version}</span>
+          <div
+            className={`footer-message ${error || saveStatus.error ? "error" : ""}`}
+            role={error || saveStatus.error ? "alert" : "status"}
+            title={error || saveStatus.error || notice}
+          >
+            {error ||
+              saveStatus.error ||
+              notice ||
+              (saveStatus.state === "pending" || saveStatus.state === "saving"
+                ? "Saving…"
+                : saveStatus.state === "saved"
+                  ? "Saved automatically"
+                  : "Changes save automatically")}
+          </div>
+          <CreatorLink onOpen={() => openLocation("creator")} />
+        </footer>
+      </div>
+    </Tooltip.Provider>
+  );
+}
+
+function HistoryLimitInput({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const commit = () => {
+    const next = Number(text);
+    if (text.trim() && Number.isInteger(next) && next >= 0 && next <= 1000)
+      onChange(next);
+    else setText(String(value));
+  };
+  return (
+    <input
+      className="number-input"
+      aria-label="History limit"
+      type="number"
+      min="0"
+      max="1000"
+      value={text}
+      onChange={(event) => setText(event.target.value)}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+      }}
+    />
+  );
+}
+
+function WordEditor({
+  words,
+  onChange,
+}: {
+  words: string[];
+  onChange: (words: string[]) => void;
+}) {
+  const [value, setValue] = useState("");
+  function add() {
+    const word = value.trim();
+    if (word && !words.includes(word)) onChange([...words, word]);
+    setValue("");
+  }
+  return (
+    <div className="word-editor">
+      <div className="word-entry">
+        <input
+          aria-label="Custom word"
+          placeholder="Add a word or phrase"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") add();
+          }}
+        />
+        <button disabled={!value.trim()} onClick={add}>
+          <Plus size={15} />
+          Add
+        </button>
+      </div>
+      {words.length > 0 && (
+        <div className="chips">
+          {words.map((word) => (
+            <span className="chip" key={word}>
+              {word}
+              <button
+                aria-label={`Remove ${word}`}
+                onClick={() =>
+                  onChange(words.filter((value) => value !== word))
+                }
+              >
+                <X size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HistoryPage({
+  report,
+  notify,
+  limit,
+}: {
+  report: (error: unknown) => void;
+  notify: (text: string) => void;
+  limit: number;
+}) {
+  const [items, setItems] = useState<HistoryItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState("");
+  const [deleting, setDeleting] = useState("");
+  const reload = useCallback(async () => {
+    try {
+      setItems(await api<HistoryItem[]>("history"));
+    } catch (error) {
+      report(error);
+    } finally {
+      setLoading(false);
+    }
+  }, [report]);
+  useEffect(() => {
+    void reload();
+  }, [reload, limit]);
+  async function action(name: string, id: string) {
+    setBusy(`${name}:${id}`);
+    try {
+      await api(`history_${name}`, { id });
+      if (name === "copy") notify("Copied to clipboard");
+      else {
+        await reload();
+        if (name === "retry") notify("Recording transcribed");
+      }
+    } catch (error) {
+      report(error);
+    } finally {
+      setBusy("");
+      setDeleting("");
+    }
+  }
+  async function importFile() {
+    try {
+      const path = await chooseFile("wav");
+      if (!path) return;
+      setBusy("import");
+      await api("transcribe_file", { path });
+      await reload();
+      notify("Audio transcribed");
+    } catch (error) {
+      report(error);
+    } finally {
+      setBusy("");
+    }
+  }
+  const activeAudio = useRef<HTMLAudioElement | null>(null);
+  return (
+    <>
+      <div className="page-toolbar">
+        <strong>
+          {items.length} {items.length === 1 ? "recording" : "recordings"}
+        </strong>
+        <div className="toolbar-actions">
+          <button onClick={() => void importFile()} disabled={!!busy}>
+            <FileAudio size={16} />
+            {busy === "import" ? "Transcribing…" : "Transcribe file"}
+          </button>
+          <button
+            onClick={() =>
+              void api("open", { target: "recordings" }).catch(report)
+            }
+          >
+            <FolderOpen size={16} />
+            Recordings folder
+          </button>
+        </div>
+      </div>
+      {loading ? (
+        <div className="empty-state">
+          <LoaderCircle className="spinning" />
+          Loading history…
+        </div>
+      ) : items.length === 0 ? (
+        <div className="empty-state panel">
+          <History size={32} />
+          <h2>Your words will appear here</h2>
+          <p>
+            {limit === 0
+              ? "Recording history is disabled. Set a history limit in Advanced to keep recordings."
+              : "Start a dictation or transcribe a WAV file to build your history."}
+          </p>
+        </div>
+      ) : (
+        <div className="history-list">
+          {items.map(({ entry, audio }) => (
+            <article className="history-item" key={entry.id}>
+              <div className="history-heading">
+                <time dateTime={new Date(entry.created).toISOString()}>
+                  {new Intl.DateTimeFormat(undefined, {
+                    dateStyle: "long",
+                    timeStyle: "short",
+                  }).format(entry.created)}
+                </time>
+                <div className="history-actions">
+                  <button
+                    className="icon-button"
+                    aria-label="Copy transcript"
+                    title="Copy transcript"
+                    onClick={() => void action("copy", entry.id)}
+                    disabled={!!busy}
+                  >
+                    <Copy size={17} />
+                  </button>
+                  <button
+                    className={`icon-button${entry.favorite ? " starred" : ""}`}
+                    aria-label={
+                      entry.favorite
+                        ? "Unfavorite recording"
+                        : "Favorite recording"
+                    }
+                    onClick={() => void action("favorite", entry.id)}
+                    disabled={!!busy}
+                  >
+                    <Star
+                      size={17}
+                      fill={entry.favorite ? "currentColor" : "none"}
+                    />
+                  </button>
+                  <button
+                    className="icon-button"
+                    aria-label="Transcribe again"
+                    title="Transcribe again"
+                    disabled={!!busy}
+                    onClick={() => void action("retry", entry.id)}
+                  >
+                    <RotateCcw
+                      size={17}
+                      className={busy === `retry:${entry.id}` ? "spinning" : ""}
+                    />
+                  </button>
+                  <button
+                    className="icon-button"
+                    aria-label="Delete recording"
+                    title="Delete recording"
+                    onClick={() => setDeleting(entry.id)}
+                    disabled={!!busy}
+                  >
+                    <Trash2 size={17} />
+                  </button>
+                </div>
+              </div>
+              <p className="transcript">{entry.text}</p>
+              <audio
+                aria-label={`Recording from ${new Date(entry.created).toLocaleString()}`}
+                controls
+                preload="none"
+                src={audioUrl(audio)}
+                onPlay={(event) => {
+                  if (activeAudio.current !== event.currentTarget)
+                    activeAudio.current?.pause();
+                  activeAudio.current = event.currentTarget;
+                }}
+              />
+              {deleting === entry.id && (
+                <div className="inline-confirm">
+                  <span>Delete this transcript and its audio?</span>
+                  <button onClick={() => setDeleting("")}>Cancel</button>
+                  <button
+                    className="danger"
+                    onClick={() => void action("delete", entry.id)}
+                  >
+                    Delete
+                  </button>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function ModelsPage({
+  draft,
+  selectPath,
+  report,
+  notify,
+}: {
+  draft: Snapshot;
+  selectPath: (
+    key: "speechModel" | "enhancerModel" | "llamaServer",
+    path: string,
+  ) => void;
+  report: (error: unknown) => void;
+  notify: (text: string) => void;
+}) {
+  const [activeKind, setActiveKind] = useState<ModelKind>("speech");
+  const tabs = useRef<HTMLDivElement>(null);
+  function selectKind(kind: ModelKind) {
+    setActiveKind(kind);
+    const scroller = tabs.current?.closest("main");
+    if (scroller) scroller.scrollTop = 0;
+  }
+  return (
+    <>
+      <div
+        className="model-tabs"
+        role="tablist"
+        aria-label="Model type"
+        ref={tabs}
+      >
+        {(["speech", "cleanup"] as const).map((kind) => (
+          <button
+            key={kind}
+            id={`model-tab-${kind}`}
+            role="tab"
+            aria-selected={activeKind === kind}
+            aria-controls={`model-panel-${kind}`}
+            tabIndex={activeKind === kind ? 0 : -1}
+            onClick={() => selectKind(kind)}
+            onKeyDown={(event) => {
+              if (
+                !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
+              )
+                return;
+              event.preventDefault();
+              const next =
+                event.key === "Home"
+                  ? "speech"
+                  : event.key === "End"
+                    ? "cleanup"
+                    : activeKind === "speech"
+                      ? "cleanup"
+                      : "speech";
+              selectKind(next);
+              document.getElementById(`model-tab-${next}`)?.focus();
+            }}
+          >
+            {kind === "speech" ? <Mic size={16} /> : <Sparkles size={16} />}
+            {kind === "speech" ? "Transcriber" : "Cleanup"}
+          </button>
+        ))}
+      </div>
+      <div
+        id="model-panel-speech"
+        role="tabpanel"
+        aria-labelledby="model-tab-speech"
+        hidden={activeKind !== "speech"}
+      >
+        <ModelSection
+          kind="speech"
+          selected={draft.speechModel}
+          onSelect={(path) => selectPath("speechModel", path)}
+          report={report}
+          notify={notify}
+        />
+      </div>
+      <div
+        id="model-panel-cleanup"
+        role="tabpanel"
+        aria-labelledby="model-tab-cleanup"
+        hidden={activeKind !== "cleanup"}
+      >
+        <Section title="Local engine">
+          <Row
+            label="Cleanup engine"
+            help="Select the llama-server executable used to run your cleanup GGUF."
+            detail={
+              draft.llamaServer ? (
+                <span className="path">{draft.llamaServer}</span>
+              ) : (
+                "Choose llama-server.exe to enable cleanup."
+              )
+            }
+          >
+            <button
+              onClick={() =>
+                void chooseFile("exe")
+                  .then((path) => path && selectPath("llamaServer", path))
+                  .catch(report)
+              }
+            >
+              <FolderOpen size={15} />
+              Browse
+            </button>
+          </Row>
+        </Section>
+        <ModelSection
+          kind="cleanup"
+          selected={draft.enhancerModel}
+          onSelect={(path) => selectPath("enhancerModel", path)}
+          report={report}
+          notify={notify}
+        />
+      </div>
+    </>
+  );
+}
+
+function ModelSection({
+  kind,
+  selected,
+  onSelect,
+  report,
+  notify,
+}: {
+  kind: ModelKind;
+  selected: string;
+  onSelect: (path: string) => void;
+  report: (error: unknown) => void;
+  notify: (text: string) => void;
+}) {
+  const [library, setLibrary] = useState<Library>();
+  const [query, setQuery] = useState("");
+  const [progress, setProgress] = useState<{ done: number; total: number }>();
+  const [download, setDownload] = useState(false);
+  const [deleting, setDeleting] = useState("");
+  const [variants, setVariants] = useState<Record<number, number>>({});
+  const reload = useCallback(async () => {
+    try {
+      const value = await api<Library>("models", {
+        kind,
+        configured: selected,
+      });
+      setLibrary(value);
+      setDownload(value.downloading);
+    } catch (error) {
+      report(error);
+    }
+  }, [kind, selected, report]);
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+  useEffect(() => {
+    if (!download) return;
+    let stopped = false;
+    let timer: number;
+    async function poll() {
+      try {
+        const value = await api<{
+          complete: boolean;
+          path?: string;
+          done: number;
+          total: number;
+        } | null>("download_poll", { kind });
+        if (stopped) return;
+        if (value?.complete && value.path) {
+          setDownload(false);
+          setProgress(undefined);
+          await reload();
+          notify("Model downloaded. Select it to use it.");
+        } else if (value) {
+          setProgress(value);
+          timer = window.setTimeout(() => void poll(), 500);
+        } else {
+          setDownload(false);
+          setProgress(undefined);
+        }
+      } catch (error) {
+        if (!stopped) {
+          setDownload(false);
+          setProgress(undefined);
+          report(error);
+        }
+      }
+    }
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [download, kind, notify, reload, report]);
+  async function start(item: CatalogItem, variant: number) {
+    try {
+      await api("download_start", { kind, model: item.index, variant });
+      setDownload(true);
+    } catch (error) {
+      report(error);
+    }
+  }
+  const matches = (text: string) =>
+    text.toLowerCase().includes(query.toLowerCase());
+  return (
+    <Section
+      title={kind === "speech" ? "Transcriber" : "Cleanup"}
+      action={
+        <button
+          className="text-button"
+          onClick={() =>
+            void chooseFile("gguf")
+              .then((path) => path && onSelect(path))
+              .catch(report)
+          }
+        >
+          <Plus size={14} />
+          Add local model
+        </button>
+      }
+    >
+      <div className="model-search">
+        <Search size={17} />
+        <input
+          aria-label={`Search ${kind === "speech" ? "transcriber" : "cleanup"} models`}
+          placeholder="Search models"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </div>
+      {!library ? (
+        <div className="model-loading">
+          <LoaderCircle className="spinning" size={18} />
+          Loading models…
+        </div>
+      ) : (
+        <>
+          <div className="model-group-label">
+            On this computer
+            <button
+              className="icon-button"
+              aria-label={`Refresh ${kind} models`}
+              onClick={() => void reload()}
+            >
+              <RotateCcw size={13} />
+            </button>
+          </div>
+          {library.installed
+            .filter((item) => matches(item.label))
+            .map((item) => (
+              <div
+                className={`model-row${samePath(item.path, selected) ? " selected" : ""}`}
+                key={item.path}
+              >
+                <button
+                  className={`model-status${samePath(item.path, selected) ? " chosen" : ""}`}
+                  aria-label={`Select ${item.label}`}
+                  aria-pressed={samePath(item.path, selected)}
+                  onClick={() => onSelect(item.path)}
+                >
+                  {samePath(item.path, selected) ? (
+                    <Check size={15} />
+                  ) : (
+                    <Cpu size={16} />
+                  )}
+                </button>
+                <button
+                  className="model-description"
+                  onClick={() => onSelect(item.path)}
+                >
+                  <strong>{item.label}</strong>
+                  <span className="path" title={item.path}>
+                    {item.path}
+                  </span>
+                </button>
+                <span className="model-size">{sizeLabel(item.size)}</span>
+                {samePath(item.path, selected) ? (
+                  <span className="selected-label">Selected</span>
+                ) : (
+                  <button
+                    className="icon-button"
+                    aria-label={`Delete ${item.label}`}
+                    onClick={() => setDeleting(item.path)}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
+                {deleting === item.path && (
+                  <div className="inline-confirm model-confirm">
+                    <span>Delete this downloaded model?</span>
+                    <button onClick={() => setDeleting("")}>Cancel</button>
+                    <button
+                      className="danger"
+                      onClick={() =>
+                        void api("model_delete", { kind, path: item.path })
+                          .then(() => {
+                            setDeleting("");
+                            return reload();
+                          })
+                          .catch(report)
+                      }
+                    >
+                      Delete
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          {library.installed.length === 0 && (
+            <p className="no-models">
+              No models installed. Add a local GGUF or download one below.
+            </p>
+          )}
+          <div className="model-group-label">Available to download</div>
+          <div className="catalog-grid">
+            {library.catalog
+              .filter((item) =>
+                matches(`${item.model.name} ${item.model.description}`),
+              )
+              .map((item) => {
+                const variant =
+                  variants[item.index] ??
+                  Math.max(
+                    0,
+                    item.variants.findIndex(
+                      (file) => file.quant === item.model.defaultQuant,
+                    ),
+                  );
+                const file = item.variants[variant];
+                return (
+                  <div className="model-row" key={item.index}>
+                    <button
+                      className="model-status downloadable"
+                      aria-label={
+                        file.path
+                          ? `Select ${item.model.name}`
+                          : `Download ${item.model.name}`
+                      }
+                      disabled={download}
+                      onClick={() =>
+                        file.path
+                          ? onSelect(file.path)
+                          : void start(item, variant)
+                      }
+                    >
+                      {file.path ? <Check size={16} /> : <Download size={16} />}
+                    </button>
+                    <div className="model-description">
+                      <div className="model-name">
+                        <strong>{item.model.name}</strong>
+                        {item.model.recommended && (
+                          <span className="badge">Recommended</span>
+                        )}
+                      </div>
+                      <span>{item.model.description}</span>
+                      <div className="model-tags">
+                        {item.model.streaming && <span>Live preview</span>}
+                        {item.model.translate && <span>Translates</span>}
+                        <span>{item.model.license}</span>
+                        {item.sourceUrl && (
+                          <button
+                            className="text-button model-source"
+                            aria-label={`View ${item.model.name} on Hugging Face`}
+                            onClick={() =>
+                              void api("model_source", {
+                                kind,
+                                model: item.index,
+                              }).catch(report)
+                            }
+                          >
+                            View on Hugging Face <ExternalLink size={11} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <Dropdown
+                      compact
+                      label={`Quantization for ${item.model.name}`}
+                      value={variant}
+                      onChange={(value) =>
+                        setVariants((current) => ({
+                          ...current,
+                          [item.index]: Number(value),
+                        }))
+                      }
+                      options={item.variants.map((file, index) => ({
+                        value: String(index),
+                        label: file.quant,
+                      }))}
+                    />
+                    <span className="model-size">{sizeLabel(file.size)}</span>
+                  </div>
+                );
+              })}
+          </div>
+        </>
+      )}
+      {download && (
+        <div className="download-progress">
+          <div>
+            <span>
+              {progress
+                ? `${sizeLabel(progress.done)} / ${sizeLabel(progress.total)}`
+                : "Starting download…"}
+            </span>
+            <button
+              className="text-button"
+              onClick={() =>
+                void api("download_cancel")
+                  .then(() => {
+                    setDownload(false);
+                    setProgress(undefined);
+                  })
+                  .catch(report)
+              }
+            >
+              Cancel download
+            </button>
+          </div>
+          <progress max={progress?.total || 1} value={progress?.done || 0} />
+        </div>
+      )}
+    </Section>
+  );
+}

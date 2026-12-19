@@ -1,0 +1,46 @@
+# Privacy and local data
+
+The app performs speech recognition and cleanup on the device. It has no app-level
+analytics, cloud transcription account, or telemetry integration. The Settings
+window uses the installed Microsoft WebView2 Runtime, which is separately managed
+by Windows/Microsoft.
+
+## Data stored locally
+
+`%LOCALAPPDATA%\WisprBroke` contains settings, model downloads, recording history,
+WAV recordings, and diagnostic logs. Selected models may live elsewhere. A prior
+Bean Dictation profile is migrated without replacing existing destination files;
+the original settings are backed up before migrated paths are rewritten.
+
+History is enabled by default with a five-entry limit, including favorites. Set
+**Advanced → History limit** to **0** and finish editing the field to disable retention and prune saved
+history. Reducing the limit removes older entries and their audio. Deletion is
+ordinary filesystem deletion, not guaranteed secure erasure of storage backups.
+
+The app does not intentionally log transcript or audio content. Errors may include
+local file paths and engine messages. Inspect and redact diagnostic logs before
+sharing them. Do not upload `settings.json`, `history.json`, recordings, model files,
+or migration backups with a public issue.
+
+Direct insertion leaves the clipboard alone. Clipboard paste temporarily
+copies the result and restores the previous contents after verified insertion,
+unless another application has updated the clipboard. A failed or unverified
+insertion leaves the result available for manual paste. Windows clipboard
+history, synchronization and other apps may retain copies even after restoration.
+
+Selection cleanup reads the focused selection locally. If nothing is highlighted,
+it attempts to select the entire field. Review the field before using the shortcut,
+especially in an editor containing sensitive information.
+
+## Network use
+
+- Model downloads contact Hugging Face over HTTPS and verify catalog hashes.
+- Dependency installation and building from source contact package registries.
+- Cleanup requests use a local loopback server with a generated API key.
+- Source-code, donation, and other explicitly opened links use the system browser.
+
+No speech needs to be uploaded for inference. Model weights, the cleanup engine,
+and third-party runtimes have independent distribution and privacy terms.
+
+Use synthetic text/audio in bug reports and screenshots. See [SECURITY.md](../SECURITY.md)
+for private reports and [troubleshooting](TROUBLESHOOTING.md) for safe diagnostics.
