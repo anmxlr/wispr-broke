@@ -19,6 +19,7 @@ mod selection;
 mod settings;
 mod settings_app;
 mod shortcut_input;
+mod snippets;
 
 use activation::Activation;
 use anyhow::{Context, Result, bail, ensure};
@@ -1268,9 +1269,16 @@ fn begin_session(
     let speech = thread::Builder::new()
         .name("dictation-recognition".into())
         .spawn(move || {
+            let snippets = snippets::Matcher::new(&preferences.snippets);
+            let live = snippets.clone();
             let preview_notify = recognize_notify.clone();
             let result = speech_service.run(worker, model, audio_rx, preferences, move |text| {
-                post(event_window, &preview_notify, id, Update::Partial(text))
+                post(
+                    event_window,
+                    &preview_notify,
+                    id,
+                    Update::Partial(live.preview(text)),
+                )
             });
             recognize_stop.signal();
             let result = match capture.join() {
@@ -1281,7 +1289,8 @@ fn begin_session(
             };
             let transcript = result.map(|recognized| {
                 let engine::Recognition { text, audio } = recognized;
-                let original = text.clone();
+                let original = text;
+                let (text, _, replacements) = snippets.expand(&original, 0);
                 let Some(enhancer) = enhancer.filter(|_| !text.is_empty()) else {
                     return Transcript {
                         text,
@@ -1305,8 +1314,19 @@ fn begin_session(
                         Update::CleanupPartial(preview.to_owned()),
                     );
                 }) {
-                    Ok(text) => Transcript {
-                        text,
+                    Ok(cleaned) => Transcript {
+                        // Preserve literal URLs, addresses and custom formatting if the model rewrites them.
+                        text: if replacements
+                            .iter()
+                            .try_fold(cleaned.as_str(), |tail, value| {
+                                tail.split_once(*value).map(|(_, rest)| rest)
+                            })
+                            .is_some()
+                        {
+                            cleaned
+                        } else {
+                            text
+                        },
                         enhancement_error: None,
                         original,
                         audio,
