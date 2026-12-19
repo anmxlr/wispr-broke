@@ -3,11 +3,22 @@
   <img src="ui/src/assets/brand/logo-light.svg" alt="Wispr Broke" width="340">
 </picture>
 
-Wispr Broke is free, open-source voice dictation. Speech recognition runs on
-your device. On Windows, you can also clean up dictated or selected text locally.
-Once the models and runtimes are installed, you can work offline.
+## Private dictation and on-device cleanup
 
-[Shortcuts](#use-it) | [Spoken snippets](#spoken-snippets-on-windows) | [Build and run](#build-and-run) | [Privacy](docs/PRIVACY.md) | [Contribute](CONTRIBUTING.md) | [Security](SECURITY.md) | [MIT license](LICENSE)
+Speak into the app you're using. Wispr Broke turns your voice into text on your
+computer. On Windows, it can also clean up a rough draft or turn a spoken phrase
+into a formatted email signature.
+
+**Your audio and text stay on your device during transcription and cleanup.**
+Wispr Broke sends neither to a cloud AI service. It's free and open source,
+requires no account, and works offline once the models and runtimes are installed.
+
+[Downloads](#downloads) | [Cleanup](#on-device-cleanup) | [Dictionary](#personal-dictionary) | [Snippets](#spoken-snippets-on-windows) | [Shortcuts](#use-it) | [Build](#build-and-run) | [Privacy](docs/PRIVACY.md)
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/settings-light.png">
+  <img src="docs/screenshots/settings.png" alt="Windows Settings with shortcuts for dictation, cleanup and selected text">
+</picture>
 
 ## Downloads
 
@@ -24,12 +35,68 @@ The Windows release is unsigned. Compare each file with its SHA-256 sidecar
 before installing. For macOS and Linux, see the [preview setup guide](native/README.md)
 for permissions, dependencies and shortcuts. The remaining instructions cover Windows.
 
-The tray and speech engine are native Rust. Settings uses Tauri 2, React,
-TypeScript, and Radix UI. Inference runs on your device; model downloads need an
-internet connection. This is an early, independently developed project and is not
-affiliated with Wispr or Wispr Flow.
+## On-device cleanup
 
-![Wispr Broke Settings using synthetic demonstration data](docs/screenshots/settings.png)
+Press **Ctrl+Shift+Space** to dictate and clean up in one step. Already typed
+a draft? Select it and press **Ctrl+Alt+Space**. Watch the edit in the notch
+before the result replaces your selection.
+
+| Spoken draft | Example result |
+| --- | --- |
+| um hey Alex can we move the meeting to Thursday actually Friday at three thanks | Hey Alex, can we move the meeting to Friday at three? Thanks. |
+
+[anmxlr](https://anmxlr.dev) fine-tuned the Wispr Broke models to return cleaned
+text **without a system prompt**. The two smallest options are lighter than
+multi-billion-parameter general-purpose LLMs. The **230M** model takes about
+**247 MB** to download and the **350M** model about **379 MB**. These are
+[GGUF file sizes](models/cleanup-catalog.json). Runtime memory and speed depend
+on your hardware and the model you choose.
+
+[Set up local cleanup](#local-cleanup-models) or compare the models in Settings.
+
+![Cleanup settings with the local engine selector and available models](docs/screenshots/cleanup.png)
+
+## Personal dictionary
+
+Open **Settings > Advanced > Transcription > Custom words**. Add names,
+acronyms and technical terms you use often, such as `CMInDS` or `WebView2`.
+Supported transcription models use these as vocabulary hints. For an exact
+replacement, such as turning "my email" into an address, use a snippet.
+
+<img src="docs/screenshots/dictionary.png" width="520" alt="Custom words with sample names and technical terms">
+
+## Spoken snippets on Windows
+
+Say "email footer" to insert a complete signature. Snippets preserve line
+breaks, blank lines, indentation and repeated spaces. The live notch previews
+the expansion as you speak.
+
+![Snippets for an email address, portfolio link and multiline signature](docs/screenshots/snippets.png)
+
+1. Click the tray icon and open **Snippets** in Settings.
+2. Click **Add snippet** and fill in **When I say** and **Insert**. Both fields
+   are required. Changes save automatically for your next recording.
+3. Set **Advanced > Overlay** to **Live** to see replacements in the notch.
+4. Focus a text field, press **Ctrl+Space** and say your phrase. Finish
+   dictation to insert the expanded text.
+
+| When I say | Insert |
+| --- | --- |
+| my email | alex@example.com |
+| my portfolio | alex.example.com |
+| quick reply | Thanks for reaching out. I'll get back to you tomorrow. |
+
+For example, saying "Visit my portfolio for more" shows "Visit alex.example.com
+for more" in the notch. Saying just "my email" inserts the exact address,
+without a period added by the speech model.
+
+Matching ignores capitalization and prefers the longest phrase. Edit either
+field to change a snippet or use the trash icon to remove it. Snippets work
+with both dictation shortcuts. If cleanup changes a replacement, the app
+keeps the expanded transcript. Cleaning selected text does not trigger snippets.
+
+Snippets are stored in plain text in local settings. Expanded text can also
+appear in history. Avoid using snippets for passwords or other secrets.
 
 ## Requirements
 
@@ -72,35 +139,6 @@ Cleanup uses separate GGUF weights. You can import a local file when hosted down
 | Ctrl+Shift+Space | Dictate, clean up locally, and insert |
 | Ctrl+Alt+Space | Clean selected text in the focused app |
 | Escape | Cancel recording or cleanup |
-
-### Spoken snippets on Windows
-
-Turn a short phrase into an email address, link, sentence or multiline reply.
-
-1. Click the tray icon and open **Snippets** in Settings.
-2. Click **Add snippet** and fill in **When I say** and **Insert**. Both fields
-   are required. Changes save automatically for your next recording.
-3. Set **Advanced > Overlay** to **Live** to see replacements in the notch.
-4. Focus a text field, press **Ctrl+Space** and say your phrase. Finish
-   dictation to insert the expanded text.
-
-| When I say | Insert |
-| --- | --- |
-| my email | alex@example.com |
-| my portfolio | example.com/work |
-| quick reply | Thanks for reaching out. I'll get back to you tomorrow. |
-
-For example, saying "Visit my portfolio for more" shows "Visit example.com/work
-for more" in the notch. Saying just "my email" inserts the exact address,
-without a period added by the speech model.
-
-Matching ignores capitalization and prefers the longest phrase. Edit either
-field to change a snippet or use the trash icon to remove it. Snippets work
-with both dictation shortcuts. If cleanup changes a replacement, the app
-keeps the expanded transcript. Cleaning selected text does not trigger snippets.
-
-Snippets are stored in plain text in local settings. Expanded text can also
-appear in history. Avoid using snippets for passwords or other secrets.
 
 ### Selection cleanup
 
@@ -149,12 +187,8 @@ In **Models > Cleanup**, add a compatible local GGUF and select it. Choose
 `llama-server.exe` or put it on PATH. The selection saves automatically.
 The built-in catalog lists 230M, 350M, 1.2B and 2.6B models. Hosted downloads
 depend on publisher access. No app account or payment is required.
-The Wispr Broke cleanup models were fine-tuned by
-[anmxlr](https://anmxlr.dev) to return cleaned text without a system prompt.
-Weights are external and have separate terms; see [model licensing](docs/LICENSING.md).
-If cleanup fails, the original transcript remains available. Download speeds and
-inference speed depend on the model and hardware; this repository makes no
-universal throughput guarantee.
+Weights are external and have [separate licensing terms](docs/LICENSING.md).
+If cleanup fails, the original transcript remains available.
 
 Direct insertion leaves the clipboard untouched. Clipboard-based paste restores
 the previous contents after verifying insertion. If there is no editable target
@@ -176,6 +210,13 @@ cleanup behavior. Existing Bean Dictation profiles migrate on first launch while
 preserving conflicting files; external model paths remain valid.
 
 ## Development and contribution
+
+The Windows tray and speech engine use Rust. Settings uses Tauri 2, React,
+TypeScript and Radix UI. Screenshots show sample data from the Windows source build.
+
+[Contributing](CONTRIBUTING.md) | [Security](SECURITY.md) | [MIT license](LICENSE)
+
+Wispr Broke is independently developed and unaffiliated with Wispr or Wispr Flow.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks, the
 [architecture](docs/ARCHITECTURE.md) for the process and data flow, and
