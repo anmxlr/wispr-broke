@@ -17,7 +17,7 @@ custom-protocol = ["tauri/custom-protocol"]
 anyhow = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-sha2 = "0.10"
+sha2 = "0.11"
 windows-core = "0.58"
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
