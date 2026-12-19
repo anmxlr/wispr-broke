@@ -29,6 +29,7 @@ export interface Preferences {
   autoSubmit: string;
   voiceActivityDetection: boolean;
   longAudioChunking: boolean;
+  snippets: { phrase: string; replacement: string }[];
   customWords: string[];
   appendTrailingSpace: boolean;
   historyLimit: number;

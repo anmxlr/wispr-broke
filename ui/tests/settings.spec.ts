@@ -753,3 +753,32 @@ test("navigation and settings fit the minimum window in both themes", async ({
     }
   }
 });
+
+test("snippets autosave, edit and delete", async ({ page }) => {
+  const tab = page.getByRole("button", { name: "Snippets", exact: true });
+  await tab.click();
+  await page.getByRole("button", { name: "Add snippet" }).click();
+  await page.getByLabel("When I say").fill("my email");
+  await page
+    .getByRole("textbox", { name: "Insert", exact: true })
+    .fill("me@example.org");
+  const saved = () =>
+    page.evaluate(
+      () =>
+        JSON.parse(localStorage.getItem("test-settings") || "{}").preferences
+          ?.snippets,
+    );
+  await expect
+    .poll(saved)
+    .toEqual([{ phrase: "my email", replacement: "me@example.org" }]);
+  await page.getByRole("button", { name: "General", exact: true }).click();
+  await tab.click();
+  await page
+    .getByRole("textbox", { name: "Insert", exact: true })
+    .fill("line one\nline two");
+  await expect
+    .poll(saved)
+    .toEqual([{ phrase: "my email", replacement: "line one\nline two" }]);
+  await page.getByRole("button", { name: "Delete snippet 1" }).click();
+  await expect.poll(saved).toEqual([]);
+});

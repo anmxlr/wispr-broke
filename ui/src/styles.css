@@ -1390,3 +1390,93 @@ button.model-description:hover:not(:disabled) {
 .about-creator .creator-link {
   font-size: 13px;
 }
+
+.snippet-list {
+  display: grid;
+  gap: 14px;
+}
+.snippet-head,
+.snippet-example {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.snippet-head {
+  justify-content: space-between;
+}
+.snippet-head h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.snippet-add {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.snippet-add:hover:not(:disabled) {
+  color: var(--text);
+}
+.snippet-example {
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 44px 20px;
+}
+.snippet-example span,
+.snippet-list p,
+.snippet-row label,
+.snippet-row > span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.snippet-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) auto minmax(0, 3fr) auto;
+  gap: 16px;
+  align-items: start;
+  padding: 20px;
+}
+.snippet-row label {
+  display: grid;
+  gap: 9px;
+}
+.snippet-row input,
+.snippet-row textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  min-width: 0;
+  padding: 11px;
+}
+.snippet-row textarea {
+  resize: vertical;
+  min-height: 42px;
+  line-height: 1.4;
+}
+.snippet-row textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.snippet-row button {
+  margin-top: 26px;
+  padding: 10px;
+}
+.snippet-row > span {
+  margin-top: 35px;
+}
+.snippet-row small {
+  grid-column: 1/-1;
+}
+@media (max-width: 940px) {
+  .topbar nav {
+    gap: 10px;
+  }
+  .nav-item {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .nav-item svg,
+  .nav-item .voice-mark {
+    display: none;
+  }
+}

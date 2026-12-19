@@ -11,6 +11,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { Autosave, type SaveStatus } from "./autosave";
 import {
   AudioLines,
+  TextQuote,
   TextCursorInput,
   CircleStop,
   Headphones,
@@ -105,15 +106,18 @@ const wave = [
 ];
 const pageDescriptions = {
   General: "Set up your keyboard shortcuts and audio devices.",
+  Snippets: "Say a phrase to insert saved text as you dictate.",
   History: "Saved recordings and transcripts, kept on this device.",
   Models: "Choose the local models for dictation and cleanup.",
   Advanced: "Control startup, text output, transcription, and storage.",
   About: "Local dictation, made for your desktop.",
 };
 
-type Page = "General" | "History" | "Models" | "Advanced" | "About";
+type Page =
+  "General" | "Snippets" | "History" | "Models" | "Advanced" | "About";
 const navigation = [
   { name: "General", icon: AudioLines },
+  { name: "Snippets", icon: TextQuote },
   { name: "History", icon: History },
   { name: "Models", icon: Cpu },
   { name: "Advanced", icon: Settings2 },
@@ -499,6 +503,14 @@ export default function App() {
       );
       break;
     }
+    case "Snippets":
+      content = (
+        <Snippets
+          items={p.snippets ?? []}
+          change={(items) => update("snippets", items)}
+        />
+      );
+      break;
     case "History":
       content = (
         <HistoryPage
@@ -1517,5 +1529,87 @@ function ModelSection({
         </div>
       )}
     </Section>
+  );
+}
+
+function Snippets({
+  items,
+  change,
+}: {
+  items: Preferences["snippets"];
+  change: (items: Preferences["snippets"]) => void;
+}) {
+  const phraseInput = useRef<HTMLInputElement>(null);
+  function add() {
+    change([...items, { phrase: "", replacement: "" }]);
+    requestAnimationFrame(() => phraseInput.current?.focus());
+  }
+  const keys = items.map(({ phrase }) =>
+    phrase.trim().toLowerCase().replace(/\s+/g, " "),
+  );
+  return (
+    <section className="snippet-list">
+      <div className="snippet-head">
+        <h2>Spoken shortcuts</h2>
+        <button className="snippet-add" onClick={add}>
+          <Plus size={16} />
+          Add snippet
+        </button>
+      </div>
+      {!items.length && (
+        <div className="panel snippet-example">
+          <span>Try saying</span>
+          <strong>&ldquo;my email&rdquo;</strong>
+          <span aria-hidden="true">&rarr;</span>
+          <strong>you@example.com</strong>
+        </div>
+      )}
+      {items.map(({ phrase, replacement }, i) => {
+        const duplicate = !!keys[i] && keys.indexOf(keys[i]) !== i;
+        const edit = (patch: Partial<Preferences["snippets"][number]>) =>
+          change(
+            items.map((item, j) => (i === j ? { ...item, ...patch } : item)),
+          );
+        return (
+          <div className="panel snippet-row" key={i}>
+            <label>
+              When I say
+              <input
+                ref={i === items.length - 1 ? phraseInput : undefined}
+                placeholder="my portfolio"
+                value={phrase}
+                aria-invalid={duplicate}
+                onChange={(e) => edit({ phrase: e.target.value })}
+              />
+            </label>
+            <span aria-hidden="true">&rarr;</span>
+            <label>
+              Insert
+              <textarea
+                rows={2}
+                placeholder="A word, sentence, link or email"
+                value={replacement}
+                onChange={(e) => edit({ replacement: e.target.value })}
+              />
+            </label>
+            <button
+              aria-label={"Delete snippet " + (i + 1)}
+              onClick={() => change(items.filter((_, j) => i !== j))}
+            >
+              <Trash2 size={16} />
+            </button>
+            {duplicate && (
+              <small role="alert">
+                This phrase is already in use. The first match takes priority.
+              </small>
+            )}
+          </div>
+        );
+      })}
+      <p>
+        Snippets stay on this device. Both fields are required. Matching ignores
+        capitalization and uses the longest phrase first.
+      </p>
+    </section>
   );
 }
