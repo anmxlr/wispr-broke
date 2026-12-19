@@ -33,7 +33,9 @@ if hashlib.sha256(dest.read_bytes()).hexdigest()!=m["sha256"]:
 PY
 if [[ $(uname) == Darwin ]]; then
   codesign --force --deep --sign - "$app"
+  "$bin/wispr-broke" --smoke-test
   ditto -c -k --keepParent "$app" wispr-broke-macos-arm64.zip
 else
+  "$bin/wispr-broke" --smoke-test
   tar czf wispr-broke-linux-x64.tar.gz -C out wispr-broke
 fi

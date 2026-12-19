@@ -3,7 +3,7 @@ on:
   push:
     branches: [port/native-desktop]
   pull_request:
-    paths: ['engine/**', '.github/workflows/native.yml']
+    paths: ['engine/**', 'native/**', 'src/engine.rs', 'src/live_speech.rs', '.github/workflows/native.yml']
 permissions:
   contents: read
 jobs:

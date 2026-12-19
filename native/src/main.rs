@@ -58,6 +58,7 @@ impl App {
         let model = self.model.clone();
         let worker = self.dir.join("wispr-broke-stt-worker");
         std::thread::spawn(move || {
+            let previews = events.clone();
             let result = service
                 .run(
                     worker,
@@ -68,9 +69,9 @@ impl App {
                         long_audio_chunking: true,
                         ..Default::default()
                     },
-                    |p| {
+                    move |p| {
                         let _ =
-                            events.send(Update::Preview(format!("{} {}", p.settled, p.pending)));
+                            previews.send(Update::Preview(format!("{} {}", p.settled, p.pending)));
                     },
                 )
                 .map(|r| r.text);
@@ -180,6 +181,22 @@ impl eframe::App for App {
     }
 }
 fn main() -> eframe::Result {
+    if std::env::args().nth(1).as_deref() == Some("--smoke-test") {
+        let dir = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_owned();
+        let mut worker = engine::Engine::start(&dir.join("wispr-broke-stt-worker"))
+            .expect("start bundled worker");
+        worker
+            .load(&dir.join("model.gguf"))
+            .expect("load bundled model");
+        worker
+            .run(&vec![0.0; audio::RATE])
+            .expect("decode one second of silence");
+        return Ok(());
+    }
     eframe::run_native(
         "Wispr Broke",
         eframe::NativeOptions {
