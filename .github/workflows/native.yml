@@ -1,7 +1,7 @@
 name: Native desktop checks
 on:
   push:
-    branches: [port/native-desktop]
+    branches: [main]
   pull_request:
     paths: ['engine/**', 'native/**', 'src/engine.rs', 'src/live_speech.rs', '.github/workflows/native.yml']
 permissions:
