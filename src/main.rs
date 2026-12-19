@@ -1291,7 +1291,9 @@ fn begin_session(
                 let engine::Recognition { text, audio } = recognized;
                 let original = text;
                 let (text, _, replacements) = snippets.expand(&original, 0);
-                let Some(enhancer) = enhancer.filter(|_| !text.is_empty()) else {
+                let Some(enhancer) = enhancer
+                    .filter(|_| !text.is_empty() && replacements.as_slice() != [text.as_str()])
+                else {
                     return Transcript {
                         text,
                         enhancement_error: None,

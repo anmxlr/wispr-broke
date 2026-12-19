@@ -58,6 +58,15 @@ impl Matcher {
                 index += 1;
                 continue;
             };
+            // A standalone trigger inserts exactly its value, without ASR punctuation.
+            if index == 0 && phrase.len() == words.len() {
+                let split = if boundary >= words.last().unwrap().1 {
+                    value.len()
+                } else {
+                    0
+                };
+                return (value.clone(), split, vec![value.as_str()]);
+            }
             let start = words[index].0;
             index += phrase.len();
             let end = words[index - 1].1;
@@ -113,6 +122,10 @@ mod tests {
                 .0,
             "Send me@example.org, example.org! Sammy My email\nThank you"
         );
+    }
+    #[test]
+    fn standalone_email_is_literal() {
+        assert_eq!(matcher().expand("My email.", 0).0, "me@example.org");
     }
     #[test]
     fn preview_handles_a_phrase_across_the_live_boundary() {
