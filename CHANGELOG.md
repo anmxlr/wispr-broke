@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased — 0.1.0
+## 0.1.0 (2026-12-19)
+
+- Windows x64 EXE and MSI with Whisper Tiny multilingual, plus a portable ZIP.
 
 - Windows tray dictation with separate transcription and cleanup shortcuts.
 - Selection cleanup with Ctrl+Alt+Space, including whole-field cleanup from a caret.
@@ -17,6 +19,3 @@
 - Separate searchable Transcriber and Cleanup model tabs.
 - Checksum-verified model downloads and legacy profile migration.
 - Source build, portable packaging, dependency notices, and automated checks.
-
-This is a pre-1.0 project. A packaged release is not considered published until a
-maintainer completes the release checklist and publishes its artifacts.

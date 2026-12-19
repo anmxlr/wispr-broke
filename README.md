@@ -7,7 +7,7 @@ Free, open-source dictation for Windows. Dictate into the focused app or
 clean up text you already typed. Speech recognition and cleanup run on your
 device. Once the models and runtimes are installed, you can work offline.
 
-[Build and run](#build-and-run) | [Shortcuts](#use-it) | [Privacy](docs/PRIVACY.md) |
+[Download for Windows](https://github.com/anmxlr/wispr-broke-oss/releases/latest) | [Build and run](#build-and-run) | [Shortcuts](#use-it) | [Privacy](docs/PRIVACY.md) |
 [Contribute](CONTRIBUTING.md) | [Security](SECURITY.md) | [MIT license](LICENSE)
 
 The tray and speech engine are native Rust. Settings uses Tauri 2, React,
@@ -44,7 +44,10 @@ verifies its size and SHA-256. Alternatively, select a speech model in Settings.
 Cargo reuses unchanged worker builds. Use `-RebuildWorker` to force a fresh copy.
 Close this checkout's running app before replacing its executables.
 
-There is no published binary release yet. Maintainers can build a portable ZIP
+The Windows EXE and MSI include Whisper Tiny. The portable ZIP needs a separate speech model.
+This release is unsigned. Compare each file with its SHA-256 sidecar before installing.
+
+Maintainers can build a portable ZIP
 with [the release instructions](docs/RELEASING.md); extracted packages follow
 [the portable guide](docs/PORTABLE.md).
 
