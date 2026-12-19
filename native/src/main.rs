@@ -33,7 +33,7 @@ enum Update {
     Done(Result<String>),
 }
 struct App {
-    _manager: GlobalHotKeyManager,
+    _manager: Option<GlobalHotKeyManager>,
     shortcut: bool,
     service: engine::Service,
     dir: PathBuf,
@@ -45,6 +45,7 @@ struct App {
     text: String,
     status: String,
     paste: bool,
+    insert: bool,
 }
 impl App {
     fn begin(&mut self, paste: bool) -> Result<()> {
@@ -125,7 +126,7 @@ impl eframe::App for App {
                         Ok(s) => {
                             self.text = s;
                             self.status = "Ready".into();
-                            if self.paste && !self.text.is_empty() {
+                            if self.insert && self.paste && !self.text.is_empty() {
                                 use enigo::{Enigo, Keyboard, Settings};
                                 self.status = match Enigo::new(&Settings::default())
                                     .ok()
@@ -147,7 +148,7 @@ impl eframe::App for App {
             ui.add_space(14.);
             ui.heading("Wispr Broke");
             ui.label(if self.shortcut {
-                "Tap or hold Ctrl + Shift + Space to dictate into another app."
+                "Tap or hold Ctrl + Shift + Space to dictate."
             } else {
                 "Global shortcut unavailable. Use Record, then copy your text."
             });
@@ -171,6 +172,12 @@ impl eframe::App for App {
                 }
                 ui.label(&self.status);
             });
+            if self.shortcut {
+                ui.checkbox(
+                    &mut self.insert,
+                    "Type shortcut dictation into the active app when ready",
+                );
+            }
             ui.separator();
             ui.add_sized(
                 ui.available_size(),
@@ -180,6 +187,14 @@ impl eframe::App for App {
         });
     }
 }
+fn model_path(dir: &std::path::Path) -> PathBuf {
+    if cfg!(target_os = "macos") {
+        dir.join("../Resources/model.gguf")
+    } else {
+        dir.join("model.gguf")
+    }
+}
+
 fn main() -> eframe::Result {
     if std::env::args().nth(1).as_deref() == Some("--smoke-test") {
         let dir = std::env::current_exe()
@@ -189,9 +204,7 @@ fn main() -> eframe::Result {
             .to_owned();
         let mut worker = engine::Engine::start(&dir.join("wispr-broke-stt-worker"))
             .expect("start bundled worker");
-        worker
-            .load(&dir.join("model.gguf"))
-            .expect("load bundled model");
+        worker.load(&model_path(&dir)).expect("load bundled model");
         worker
             .run(&vec![0.0; audio::RATE])
             .expect("decode one second of silence");
@@ -205,16 +218,17 @@ fn main() -> eframe::Result {
         },
         Box::new(|_| {
             let dir = std::env::current_exe()?.parent().unwrap().to_owned();
-            let model = dir.join("model.gguf");
+            let model = model_path(&dir);
             let service = engine::Service::start()?;
             service.warm(dir.join("wispr-broke-stt-worker"), model.clone());
-            let manager = GlobalHotKeyManager::new()?;
-            let shortcut = manager
-                .register(HotKey::new(
+            let manager = GlobalHotKeyManager::new().ok();
+            let shortcut = manager.as_ref().is_some_and(|m| {
+                m.register(HotKey::new(
                     Some(Modifiers::CONTROL | Modifiers::SHIFT),
                     Code::Space,
                 ))
-                .is_ok();
+                .is_ok()
+            });
             Ok(Box::new(App {
                 _manager: manager,
                 shortcut,
@@ -228,6 +242,7 @@ fn main() -> eframe::Result {
                 text: String::new(),
                 status: "Ready".into(),
                 paste: false,
+                insert: false,
             }))
         }),
     )

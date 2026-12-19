@@ -5,7 +5,8 @@ mkdir -p out
 if [[ $(uname) == Darwin ]]; then
   app="out/Wispr Broke.app"
   bin="$app/Contents/MacOS"
-  mkdir -p "$bin"
+  resources="$app/Contents/Resources"
+  mkdir -p "$bin" "$resources"
   cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -19,11 +20,15 @@ if [[ $(uname) == Darwin ]]; then
 PLIST
 else
   bin="out/wispr-broke"
+  resources="$bin"
   mkdir -p "$bin"
 fi
 cp native/target/release/wispr-broke engine/target/release/wispr-broke-stt-worker "$bin/"
-cp LICENSE THIRD_PARTY_NOTICES.md engine/LICENSE-HANDY "$bin/"
-python3 - "$bin" <<'PY'
+cp LICENSE THIRD_PARTY_NOTICES.md native/README.md "$resources/"
+mkdir -p "$resources/engine" "$resources/third-party"
+cp -R engine/licenses engine/LICENSE-HANDY "$resources/engine/"
+cp third-party/Whisper*.txt "$resources/third-party/"
+python3 - "$resources" <<'PY'
 import json, hashlib, pathlib, sys, subprocess
 m=json.load(open("models/default.json"))
 dest=pathlib.Path(sys.argv[1])/"model.gguf"
@@ -32,7 +37,9 @@ if hashlib.sha256(dest.read_bytes()).hexdigest()!=m["sha256"]:
     sys.exit("Unexpected speech model hash")
 PY
 if [[ $(uname) == Darwin ]]; then
-  codesign --force --deep --sign - "$app"
+  codesign --force --sign - "$bin/wispr-broke-stt-worker"
+  codesign --force --sign - "$app"
+  codesign --verify --deep --strict "$app"
   "$bin/wispr-broke" --smoke-test
   ditto -c -k --keepParent "$app" wispr-broke-macos-arm64.zip
 else
