@@ -46,8 +46,8 @@ pub struct Display {
 
 pub(crate) const WAVEFORM_BARS: usize = crate::audio::SPECTRUM_BANDS;
 const HEIGHT: f32 = 44.0;
-const COMPACT_WIDTH: f32 = 92.0;
-const COMPACT_HEIGHT: f32 = 36.0;
+const COMPACT_WIDTH: f32 = 208.0;
+const COMPACT_HEIGHT: f32 = 44.0;
 const TOPMOST_TIMER: usize = 0x5742;
 static FRAME_CLOCK: OnceLock<FrameClock> = OnceLock::new();
 const WHITE: COLORREF = COLORREF(0xffffff);
@@ -519,12 +519,14 @@ fn draw(canvas: &mut Canvas, surface: &mut Surface) {
     let display = &surface.display;
     // Keep one full-size surface as the pill expands around its center.
     let mut inset = 0.0;
+    let mut opening_remaining = 0.0;
     if let Some(start) = surface.scroll.opening {
         let t = (start.elapsed().as_secs_f32() / 0.22).min(1.0);
         if t >= 1.0 {
             surface.scroll.opening = None;
         }
         let remaining = (1.0 - t).powi(3);
+        opening_remaining = remaining;
         inset = (width - COMPACT_WIDTH).max(0.0) * 0.5 * remaining;
         let height = HEIGHT - (HEIGHT - COMPACT_HEIGHT) * remaining;
         let y = if BOTTOM.load(std::sync::atomic::Ordering::Relaxed) {
@@ -544,10 +546,13 @@ fn draw(canvas: &mut Canvas, surface: &mut Surface) {
             const EDGES: [usize; 10] = [0, 2, 3, 4, 5, 7, 8, 10, 11, 12];
             const BARS: usize = EDGES.len() - 1;
             const METER: f32 = PITCH * (BARS - 1) as f32 + BAR;
+            // Move from the center to the trailing edge along with the expanding pill.
+            let centered = (width - METER) * 0.5;
             let left = if display.has_transcript() {
-                width - inset - METER - 14.0
+                let trailing = width - METER - 14.0;
+                trailing + (centered - trailing) * opening_remaining
             } else {
-                (width - METER) * 0.5
+                centered
             };
             let busy = display.phase.pulsing();
             let levels = surface.levels.follow(if busy {
@@ -901,6 +906,8 @@ mod tests {
             assert!(((left + right + 1) as f32 * 0.5 - size.cx as f32 * 0.5).abs() <= scale);
             assert!((right - left) as f32 >= 66.0 * scale);
             assert!((right - left) as f32 <= 70.0 * scale);
+            assert!(left as f32 >= 68.0 * scale);
+            assert!((size.cx - right - 1) as f32 >= 68.0 * scale);
             let mut bars = 0;
             let mut previous = false;
             for x in 0..size.cx {
