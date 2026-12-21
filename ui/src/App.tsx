@@ -109,7 +109,7 @@ function CreatorLink({ onOpen }: { onOpen: () => void }) {
 // Static listening meter using the compact notch geometry in src/notch.rs.
 function NotchArtwork() {
   return (
-    <svg className="wave-print" viewBox="0 0 144 44" aria-hidden="true">
+    <svg className="wave-print" viewBox="37 14 70 16" aria-hidden="true">
       {[7, 11, 14, 10, 13, 8, 10, 7, 5].map((height, i) => (
         <rect
           key={i}

@@ -204,8 +204,8 @@ p {
   right: 0;
   top: 50%;
   transform: translateY(-50%);
-  width: 144px;
-  height: 44px;
+  width: min(30%, 320px);
+  height: 100%;
   pointer-events: none;
 }
 .split,
