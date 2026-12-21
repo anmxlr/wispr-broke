@@ -7,14 +7,17 @@ if [[ $(uname) == Darwin ]]; then
   bin="$app/Contents/MacOS"
   resources="$app/Contents/Resources"
   mkdir -p "$bin" "$resources"
-  cat > "$app/Contents/Info.plist" <<'PLIST'
+  version=$(awk -F'"' '/^version = /{print $2; exit}' native/Cargo.toml)
+  version=${version%%-*}
+  cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.wisprbroke.desktop</string>
 <key>CFBundleExecutable</key><string>wispr-broke</string>
 <key>CFBundleName</key><string>Wispr Broke</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleVersion</key><string>$version</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
 <key>NSMicrophoneUsageDescription</key><string>Record speech for offline dictation.</string>
 </dict></plist>
 PLIST

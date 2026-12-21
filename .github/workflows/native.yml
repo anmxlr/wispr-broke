@@ -1,5 +1,6 @@
 name: Native desktop checks
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -36,3 +37,24 @@ jobs:
           name: desktop-${{ matrix.os }}
           path: wispr-broke-*
           if-no-files-found: error
+
+  preview:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: speech
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Stage both tested archives in a draft prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(awk -F'"' '/^version = /{print $2; exit}' native/Cargo.toml)
+          gh run download "$GITHUB_RUN_ID" -n desktop-macos-15
+          gh run download "$GITHUB_RUN_ID" -n desktop-ubuntu-24.04
+          sha256sum wispr-broke-macos-arm64.zip wispr-broke-linux-x64.tar.gz > SHA256SUMS
+          gh release create "v$version" --draft --prerelease --target "$GITHUB_SHA" --title "Wispr Broke v$version for macOS and Linux" --notes-file native/README.md SHA256SUMS wispr-broke-macos-arm64.zip wispr-broke-linux-x64.tar.gz
