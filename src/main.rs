@@ -51,6 +51,7 @@ const SESSION_EVENT: u32 = WM_APP + 1;
 const TRAY_EVENT: u32 = WM_APP + 2;
 const TRAY_ACTION: u32 = WM_APP + 5;
 const SHORTCUT_RELEASE: u32 = WM_APP + 6;
+const RELEASE_TIMER: usize = 8;
 const STATUS_TIMER: usize = 2;
 const INSERT_TIMER: usize = 3;
 const CANCEL_HOTKEY: i32 = 4;
@@ -345,6 +346,14 @@ impl App {
                     app.shortcut_released(message.wParam.0 as u16, message.lParam.0 as u32);
                     app.try_insert();
                 }
+                WM_TIMER if message.wParam.0 == RELEASE_TIMER => {
+                    for key in app
+                        .presses
+                        .missed_releases(|key| desktop::key_down(VIRTUAL_KEY(key)))
+                    {
+                        app.shortcut_released(key, message.time);
+                    }
+                }
                 WM_TIMER if message.wParam.0 == INSERT_TIMER => app.try_insert(),
                 WM_TIMER if message.wParam.0 == RESTORE_TIMER => app.restore_clipboard(),
                 WM_TIMER if message.wParam.0 == STATUS_TIMER => {
@@ -595,6 +604,11 @@ impl App {
         if !self.presses.press(key, pressed_at) {
             return;
         }
+        // Windows can drop the low-level hook. Check only latched keys and
+        // keep checking after a session ends if the user is still holding one.
+        unsafe {
+            SetTimer(self.window, RELEASE_TIMER, 50, None);
+        }
         if self.session.is_some() {
             if mode != Mode::Selection {
                 self.stop_recording();
@@ -762,7 +776,11 @@ impl App {
     }
 
     fn shortcut_released(&mut self, key: u16, timestamp: u32) {
+        let was_pressed = !self.presses.is_empty();
         self.presses.release(key, timestamp);
+        if was_pressed && self.presses.is_empty() {
+            self.stop_timer(RELEASE_TIMER);
+        }
         let Some(session) = self.session.as_mut() else {
             return;
         };

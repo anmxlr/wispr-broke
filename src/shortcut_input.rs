@@ -32,6 +32,14 @@ impl Presses {
         true
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn missed_releases(&self, mut down: impl FnMut(u16) -> bool) -> Vec<u16> {
+        self.0.keys().copied().filter(|key| !down(*key)).collect()
+    }
+
     pub fn release(&mut self, key: u16, timestamp: u32) {
         if self
             .0
@@ -145,6 +153,21 @@ mod tests {
         assert!(!keys.press(32, 6000));
         keys.release(32, 6001);
         assert!(keys.press(32, 6002));
+    }
+
+    #[test]
+    fn missed_space_release_rearms_all_space_shortcuts_without_repeating_a_hold() {
+        let mut keys = Presses::default();
+        assert!(keys.press(32, 1000));
+        assert!(keys.missed_releases(|key| key == 32).is_empty());
+        assert!(!keys.press(32, 1200));
+        for key in keys.missed_releases(|_| false) {
+            keys.release(key, 1250);
+        }
+        assert!(keys.is_empty());
+        assert!(keys.press(32, 1300));
+        keys.release(32, 1230);
+        assert!(!keys.press(32, 1320));
     }
 
     #[test]
