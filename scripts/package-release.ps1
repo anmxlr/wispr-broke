@@ -27,7 +27,7 @@ foreach ($relative in $tracked) {
     Copy-Item -LiteralPath (Join-Path $RepositoryRoot $relative) -Destination $destination
 }
 [void][IO.Directory]::CreateDirectory((Join-Path $package 'models'))
-foreach ($manifest in @('default.json','dictation-catalog.json','cleanup-catalog.json')) {
+foreach ($manifest in @('default.json','dictation-catalog.json','cleanup-catalog.json','hindi.json')) {
     Copy-Item -LiteralPath (Join-Path $RepositoryRoot "models/$manifest") -Destination (Join-Path $package 'models')
 }
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'engine/bin/wispr-broke-build.json') -Destination $package

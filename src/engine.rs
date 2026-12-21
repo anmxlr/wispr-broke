@@ -131,7 +131,7 @@ fn prepare<'a>(
     };
     if !reuse {
         *cached = None;
-        let mut engine = Engine::start(worker)?;
+        let mut engine = Engine::for_model(worker, model)?;
         let streaming = engine.load(model)?;
         *cached = Some(Loaded {
             model: model.to_owned(),
@@ -195,6 +195,16 @@ impl Engine {
         })
     }
 
+    pub fn for_model(worker: &Path, model: &Path) -> Result<Self> {
+        #[cfg(windows)]
+        if model.extension().is_some_and(|ext| ext == "hindi") {
+            return Self::spawn(crate::models::hindi::worker(model)?);
+        }
+        #[cfg(not(windows))]
+        let _ = model;
+        Self::start(worker)
+    }
+
     pub fn start(worker: &Path) -> Result<Self> {
         #[cfg(windows)]
         ensure!(
@@ -204,18 +214,22 @@ impl Engine {
                 && is_x86_feature_detected!("f16c"),
             "The bundled speech engine requires an x64 CPU with AVX2, FMA, BMI2 and F16C."
         );
+        let mut command = Command::new(worker);
+        command.arg("--cpu-only");
+        Self::spawn(command)
+    }
+
+    fn spawn(mut command: Command) -> Result<Self> {
         #[cfg(windows)]
         let job = crate::child::Job::new()?;
-        let mut command = Command::new(worker);
         #[cfg(windows)]
         command.creation_flags(CREATE_NO_WINDOW.0);
         let mut child = command
-            .arg("--cpu-only")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .with_context(|| format!("Could not start {}", worker.display()))?;
+            .context("Could not start the speech worker.")?;
         #[cfg(windows)]
         job.attach(&mut child)?;
         let input = BufWriter::new(child.stdin.take().expect("piped worker input"));

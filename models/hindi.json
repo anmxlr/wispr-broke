@@ -1,0 +1,262 @@
+[
+  {
+    "id": "maya",
+    "name": "Maya Transcribe",
+    "description": "Hindi and Hinglish with English words in Latin script.",
+    "engine": "transformers",
+    "repository": "maya-research/maya-transcribe",
+    "revision": "a7acd1a9e0a2476114e7456ef42a71fc3344fdb1",
+    "files": [
+      {
+        "filename": "chat_template.jinja",
+        "size": 1434,
+        "sha256": "f50e6b694fbf4a683206e37869990d68333fe95d285730f084c838a34b0d98c2"
+      },
+      {
+        "filename": "config.json",
+        "size": 2443,
+        "sha256": "181d7d55cd10e4047235281d4e26fd0bd8b300ffe6a5f46240a6b2a998196906"
+      },
+      {
+        "filename": "generation_config.json",
+        "size": 160,
+        "sha256": "53fd03405513a9d6b8781eea1074c52fd0de55f4f2ffc303d128b4a4776dae45"
+      },
+      {
+        "filename": "model.safetensors",
+        "size": 1564928088,
+        "sha256": "0f43f529c2b400dc8fac7faa9bc7550e6c0bcc4d72a3d3e6f6c4d4b56da281d7"
+      },
+      {
+        "filename": "processor_config.json",
+        "size": 487,
+        "sha256": "bc0b230081b44e629dd5b9045b78495615c1831b4b9f4cffe97bd37e82a6156a"
+      },
+      {
+        "filename": "tokenizer.json",
+        "size": 11429653,
+        "sha256": "fe1fad59be22a41ee293363fcf95fdedbc7c93f3b49270b1d2e18bd1399a7a05"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "size": 998,
+        "sha256": "945e980986de2ca7768f3326bfdbb4fbea3406f972b8ae0be233089f2b253c11"
+      }
+    ]
+  },
+  {
+    "id": "zero",
+    "name": "Zero STT Hinglish",
+    "description": "Shunya Labs \u00b7 Whisper Medium tuned for Hindi-English conversations.",
+    "engine": "transformers",
+    "repository": "shunyalabs/zero-stt-hinglish",
+    "revision": "81e08c1c54cf53af2d0d0c39d42fa89c0df4b250",
+    "files": [
+      {
+        "filename": "added_tokens.json",
+        "size": 34604,
+        "sha256": "9715fd2243b6f06a5858b5e32950d2853f73dd5bc201aafcf76f5082a2d8acd1"
+      },
+      {
+        "filename": "config.json",
+        "size": 1332,
+        "sha256": "44ee8ec4396ff4dfc0f0ab4a2aed4deeb3bd87855b2674fc310f353a5baed74c"
+      },
+      {
+        "filename": "generation_config.json",
+        "size": 3755,
+        "sha256": "92b3e5ed3eeff43e228548ea3bcda302ad7e720757bf47ac644829c628605610"
+      },
+      {
+        "filename": "merges.txt",
+        "size": 493869,
+        "sha256": "2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6"
+      },
+      {
+        "filename": "model.safetensors",
+        "size": 1527827760,
+        "sha256": "d45102deb636dc22cbced741bd896a7bbb28dd7ecea565904f458937e3447ca5"
+      },
+      {
+        "filename": "normalizer.json",
+        "size": 52666,
+        "sha256": "bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd"
+      },
+      {
+        "filename": "preprocessor_config.json",
+        "size": 356,
+        "sha256": "994838f1fa6462c8b9b3c90edada831f11f3dd8b4664634e18f4694d005c9dbf"
+      },
+      {
+        "filename": "special_tokens_map.json",
+        "size": 2194,
+        "sha256": "e67ae3a0aaa99abcd9f187138e12db1f65c16a14761c50ef10eef2c174a7a691"
+      },
+      {
+        "filename": "tokenizer.json",
+        "size": 3930494,
+        "sha256": "7b469ff15eb7816315aa45eec391f5943d639b9d73d110f5c003df5192fd54e3"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "size": 282713,
+        "sha256": "21a4fc0483c14b87f4e0bbc177a9a357479bfa7c95aaf21ad53d71e9c5afafb9"
+      },
+      {
+        "filename": "vocab.json",
+        "size": 835550,
+        "sha256": "8f680bba319e01a653d2e8a5dbc17a9157179e0576e6ce74ce0c06356c6e24f9"
+      }
+    ]
+  },
+  {
+    "id": "trelis",
+    "name": "Whisper Hinglish",
+    "description": "Trelis \u00b7 Whisper Large v3 preview for mixed-script dictation.",
+    "engine": "transformers",
+    "repository": "Trelis/whisper-hinglish-preview",
+    "revision": "eab1188fd2d0e91f2584229b32b3bfe1901c896c",
+    "files": [
+      {
+        "filename": "added_tokens.json",
+        "size": 34674,
+        "sha256": "0c4c90cd86a246f0646c82f63e5a53761d29673ead2486b3f4e4bd81e632c526"
+      },
+      {
+        "filename": "config.json",
+        "size": 1278,
+        "sha256": "b2238baac80847d564ccee28305c3dd5cda64e60cfe92f60030049c5aa0f70a6"
+      },
+      {
+        "filename": "generation_config.json",
+        "size": 3801,
+        "sha256": "71c4692f1148a9fa0e923ee91100223930a6b4bb54a2ee221c10228de0e9dab0"
+      },
+      {
+        "filename": "merges.txt",
+        "size": 493869,
+        "sha256": "2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6"
+      },
+      {
+        "filename": "model-00001-of-00002.safetensors",
+        "size": 4993454000,
+        "sha256": "084aa9aadbf48503a73cee2d5a2960bb272428e33fc96fcb7cc09cad53fcdfe4"
+      },
+      {
+        "filename": "model-00002-of-00002.safetensors",
+        "size": 1180663192,
+        "sha256": "c0d42c5d57befad7b259b42a9061bf8c157c8a65b2c444a68cfddf15bd4ba5c2"
+      },
+      {
+        "filename": "model.safetensors.index.json",
+        "size": 111598,
+        "sha256": "4bf26be7bda24829131bffc971f4e29f82a6201ad42906bfba065c5017885c2a"
+      },
+      {
+        "filename": "normalizer.json",
+        "size": 52666,
+        "sha256": "bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd"
+      },
+      {
+        "filename": "preprocessor_config.json",
+        "size": 357,
+        "sha256": "654cf18d3e163b948ceaf9766da56ce0b52de265d58673cf61c9376f126bd499"
+      },
+      {
+        "filename": "special_tokens_map.json",
+        "size": 2207,
+        "sha256": "9e80f311d626e349ac1021772413ed9c1145f631cbce61b625eca74bb519a2c0"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "size": 283073,
+        "sha256": "131cbad92c84998cbacceedf58901e872931bca5af7466df5e0904af28b5a383"
+      },
+      {
+        "filename": "vocab.json",
+        "size": 1036558,
+        "sha256": "e2aa043ef015641d363d8288e7c241c85e36a5c761fb303598e0710233344387"
+      }
+    ]
+  },
+  {
+    "id": "akshar",
+    "name": "AksharSTT V4",
+    "description": "Compact 4-bit Hindi and Hinglish model for CPUs.",
+    "engine": "needle",
+    "repository": "byteknotlabs/AksharSTT-V4",
+    "revision": "dc56f031e121941d77216ca6a80e3e05368bcf2c",
+    "files": [
+      {
+        "filename": "akshar-v4.cact",
+        "size": 29546527,
+        "sha256": "076782372806bc2f6a74299d857fd37b22ec1609ddfbab5a02c2078d5493bd75"
+      }
+    ]
+  },
+  {
+    "id": "lite",
+    "name": "AksharSTT Lite V4",
+    "description": "Smaller CPU model for low-memory devices.",
+    "engine": "needle",
+    "repository": "byteknotlabs/AksharSTT-Lite-V4",
+    "revision": "7f879b2dd5303c6c065fcce4c1478f35833cfd3c",
+    "files": [
+      {
+        "filename": "akshar-lite-v4.cact",
+        "size": 20363295,
+        "sha256": "9a7bdf9be822d66758a13ad0ec9ef90c6ec47a88a9be1aeb526ba9d3207eff6b"
+      }
+    ]
+  },
+  {
+    "id": "sravaani",
+    "name": "SraVaani 1.0",
+    "description": "IISc \u00b7 Multilingual Indic speech and dialects. Community ONNX export.",
+    "engine": "onnx",
+    "repository": "killbanhar/sravaani-onnx",
+    "revision": "7ac29ad3e5200d085ada155945cd011de05cc333",
+    "files": [
+      {
+        "filename": "decoder_joint.onnx",
+        "size": 43033419,
+        "sha256": "f59a9ddf8a8f23fac860043eadebe32724078c6d3b48f0ca9e37cf138096ab63"
+      },
+      {
+        "filename": "encoder.onnx",
+        "size": 1772812911,
+        "sha256": "25334b93b915bf8dac1d35c08b715a07b8e84c03240ff98a87ca927dfe0ca0f6"
+      },
+      {
+        "filename": "tokenizer.model",
+        "size": 325287,
+        "sha256": "0af4086ec53482ac0cef0375369cf4ce7bafaf8b0a7203e97d126d0599ab90a6"
+      },
+      {
+        "filename": "preproc.pt",
+        "size": 135269,
+        "sha256": "8119ff424215f42c11eaf4e745c12bbe3076d5a037593ab523c1f15ef32f5b2f"
+      }
+    ]
+  },
+  {
+    "id": "indic",
+    "name": "IndicConformer 600M",
+    "description": "AI4Bharat \u00b7 Hindi decoder. Community INT8 export.",
+    "engine": "sherpa",
+    "repository": "Gowtham-Docglasses-AI/indic-conformer-600m-sherpa-onnx-int8",
+    "revision": "9fa6d9a76a863c4449935086f56155d3bc3994c1",
+    "files": [
+      {
+        "filename": "indicconformer-hi.int8.onnx",
+        "size": 658569148,
+        "sha256": "e7d10ea05377022004fb548c3d59bc0c114bd62276f0190410c0da64e16d4930"
+      },
+      {
+        "filename": "indicconformer-tokens.txt",
+        "size": 68875,
+        "sha256": "d4130fcac3d8300b5c225070b01a23487087835465b6898ea5ebf7023e7e55b4"
+      }
+    ]
+  }
+]

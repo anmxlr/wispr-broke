@@ -1,3 +1,4 @@
+pub mod hindi;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -74,6 +75,7 @@ pub struct Model {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Variant {
+    #[serde(default)]
     pub quant: String,
     pub filename: String,
     pub size: u64,
@@ -371,33 +373,51 @@ impl Download {
             file.filename,
             std::process::id()
         ));
+        let part = staging.clone();
+        Self::spawn(staging, file.size, move |cancel| {
+            let result = fetch(&url, &part, &destination, &file, cancel);
+            if result.is_err() {
+                let _ = fs::remove_file(&part);
+            }
+            result.map(|()| destination)
+        })
+    }
+
+    fn spawn(
+        staging: PathBuf,
+        size: u64,
+        task: impl FnOnce(&AtomicBool) -> Result<PathBuf> + Send + 'static,
+    ) -> Result<Self> {
         let cancel = Arc::new(AtomicBool::new(false));
         let (sender, result) = mpsc::channel();
-        let download = Self {
-            cancel,
-            result,
-            staging,
-            size: file.size,
-        };
-        let cancel = Arc::clone(&download.cancel);
-        let staging = download.staging.clone();
+        let signal = cancel.clone();
         thread::Builder::new()
             .name("wispr-broke-model-download".into())
             .spawn(move || {
-                let result = fetch(&url, &staging, &destination, &file, &cancel);
-                if result.is_err() {
-                    let _ = fs::remove_file(&staging);
-                }
-                let _ = sender.send(result.map(|()| destination));
+                let _ = sender.send(task(&signal));
             })?;
-        Ok(download)
+        Ok(Self {
+            cancel,
+            result,
+            staging,
+            size,
+        })
     }
 
     pub fn progress(&self) -> (u64, u64) {
-        (
-            fs::metadata(&self.staging).map_or(0, |info| info.len()),
-            self.size,
-        )
+        let done = if self.staging.is_dir() {
+            fs::read_dir(&self.staging)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|e| e.metadata().ok())
+                .filter(|m| m.is_file())
+                .map(|m| m.len())
+                .sum()
+        } else {
+            fs::metadata(&self.staging).map_or(0, |info| info.len())
+        };
+        (done.min(self.size), self.size)
     }
 
     pub fn result(&self) -> Option<Result<PathBuf>> {

@@ -1423,7 +1423,7 @@ fn recognize(
     packets: impl IntoIterator<Item = audio::AudioPacket>,
     update: impl FnMut(Preview),
 ) -> Result<String> {
-    let mut engine = Engine::start(worker)?;
+    let mut engine = Engine::for_model(worker, model)?;
     let streaming = engine.load(model)?;
     engine.transcribe(streaming, packets, update)
 }
