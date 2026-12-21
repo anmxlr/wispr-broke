@@ -47,7 +47,7 @@ pub struct Display {
 pub(crate) const WAVEFORM_BARS: usize = crate::audio::SPECTRUM_BANDS;
 const NOTCH_SCALE: f32 = 0.88;
 const HEIGHT: f32 = 44.0;
-const COMPACT_WIDTH: f32 = 208.0;
+const COMPACT_WIDTH: f32 = 144.0;
 const COMPACT_HEIGHT: f32 = 44.0;
 const TOPMOST_TIMER: usize = 0x5742;
 static FRAME_CLOCK: OnceLock<FrameClock> = OnceLock::new();
@@ -921,8 +921,9 @@ mod tests {
             assert!(((left + right + 1) as f32 * 0.5 - size.cx as f32 * 0.5).abs() <= scale);
             assert!((right - left) as f32 >= 66.0 * scale);
             assert!((right - left) as f32 <= 70.0 * scale);
-            assert!(left as f32 >= 68.0 * scale);
-            assert!((size.cx - right - 1) as f32 >= 68.0 * scale);
+            for gap in [left, size.cx - right - 1] {
+                assert!((36.0..=39.0).contains(&(gap as f32 / scale)));
+            }
             let mut bars = 0;
             let mut previous = false;
             for x in 0..size.cx {
