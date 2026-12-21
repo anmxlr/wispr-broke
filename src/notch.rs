@@ -277,7 +277,12 @@ pub fn show(window: HWND, anchor: HWND, display: Display, reposition: bool) {
         }
         let levels = surface
             .as_mut()
-            .filter(|old| old.display.phase == display.phase)
+            .filter(|old| {
+                old.display.phase == display.phase
+                    || (animated
+                        && display.phase.pulsing()
+                        && old.display.phase == Phase::Listening)
+            })
             .map(|old| {
                 let resting = !old.levels.moving(old.display.levels);
                 let mut levels = std::mem::take(&mut old.levels);
@@ -532,28 +537,45 @@ fn draw(canvas: &mut Canvas, surface: &mut Surface) {
         canvas.begin_frame(scale);
     }
     match display.phase {
-        Phase::Listening => {
-            const BARS: usize = WAVEFORM_BARS;
-            const BAR_WIDTH: f32 = 2.4;
-            const SPACING: f32 = 4.3;
-            let waveform_width = SPACING * (BARS - 1) as f32 + BAR_WIDTH;
+        Phase::Listening | Phase::Working | Phase::Cleaning => {
+            const BAR: f32 = 4.6;
+            const PITCH: f32 = 8.0;
+            // Pool adjacent frequency bins without losing narrow peaks.
+            const EDGES: [usize; 10] = [0, 2, 3, 4, 5, 7, 8, 10, 11, 12];
+            const BARS: usize = EDGES.len() - 1;
+            const METER: f32 = PITCH * (BARS - 1) as f32 + BAR;
             let left = if display.has_transcript() {
-                width - inset - waveform_width - 20.0
+                width - inset - METER - 14.0
             } else {
-                (width - waveform_width) * 0.5
+                (width - METER) * 0.5
             };
-            let levels = surface.levels.follow(display.levels);
-            for (index, level) in levels.into_iter().enumerate() {
-                let bar = 2.4 + 12.0 * level.clamp(0.0, 1.0);
+            let busy = display.phase.pulsing();
+            let levels = surface.levels.follow(if busy {
+                [0.0; WAVEFORM_BARS]
+            } else {
+                display.levels
+            });
+            // Fade the last live spectrum into a single travelling highlight.
+            let elapsed = surface.phase_since.elapsed().as_secs_f32();
+            let sweep = (elapsed / 1.05).fract() * (BARS as f32 + 5.0) - 3.0;
+            for (index, pair) in EDGES.windows(2).enumerate() {
+                let level = levels[pair[0]..pair[1]].iter().copied().fold(0.0, f32::max);
+                let light = if busy {
+                    (-0.38 * (index as f32 - sweep).powi(2)).exp()
+                } else {
+                    0.0
+                };
+                let fade = if busy { (elapsed / 0.16).min(1.0) } else { 0.0 };
+                let height = BAR + 10.0 * level.clamp(0.0, 1.0) + 4.0 * light * fade;
                 canvas.rounded(
                     [
-                        left + SPACING * index as f32,
-                        center - bar * 0.5,
-                        BAR_WIDTH,
-                        bar,
+                        left + PITCH * index as f32,
+                        center - height * 0.5,
+                        BAR,
+                        height,
                     ],
-                    BAR_WIDTH * 0.5,
-                    255,
+                    BAR * 0.5,
+                    (255.0 - 172.0 * fade * (1.0 - light)) as u8,
                     scale,
                 );
             }
@@ -564,40 +586,7 @@ fn draw(canvas: &mut Canvas, surface: &mut Surface) {
             {
                 canvas.preview(
                     transcript,
-                    [20.0 + inset, width - inset - 78.0],
-                    display.phase,
-                    scale,
-                    &mut surface.scroll,
-                );
-            }
-        }
-        Phase::Working | Phase::Cleaning => {
-            // Keep the live text in place and pulse where the microphone meter was.
-            let x = if display.has_transcript() {
-                width - 45.0
-            } else {
-                width * 0.5
-            };
-            let cycle = surface.phase_since.elapsed().as_secs_f32() * std::f32::consts::TAU / 1.1;
-            for index in 0..3 {
-                let pulse = (0.5 + 0.5 * (cycle - index as f32 * 1.1).cos()).powi(2);
-                let radius = 1.8 + 0.8 * pulse;
-                let cx = x + (index as f32 - 1.0) * 8.0;
-                canvas.rounded(
-                    [cx - radius, center - radius, radius * 2.0, radius * 2.0],
-                    radius,
-                    (105.0 + 150.0 * pulse) as u8,
-                    scale,
-                );
-            }
-            if let Some(transcript) = display
-                .transcript
-                .as_ref()
-                .filter(|_| display.has_transcript())
-            {
-                canvas.preview(
-                    transcript,
-                    [20.0, width - 78.0],
+                    [20.0 + inset, left - 12.0],
                     display.phase,
                     scale,
                     &mut surface.scroll,
@@ -910,8 +899,8 @@ mod tests {
             let left = *columns.iter().min().unwrap();
             let right = *columns.iter().max().unwrap();
             assert!(((left + right + 1) as f32 * 0.5 - size.cx as f32 * 0.5).abs() <= scale);
-            assert!((right - left) as f32 >= 48.0 * scale);
-            assert!((right - left) as f32 <= 52.0 * scale);
+            assert!((right - left) as f32 >= 66.0 * scale);
+            assert!((right - left) as f32 <= 70.0 * scale);
             let mut bars = 0;
             let mut previous = false;
             for x in 0..size.cx {
@@ -919,7 +908,7 @@ mod tests {
                 bars += usize::from(lit && !previous);
                 previous = lit;
             }
-            assert_eq!(bars, 12);
+            assert_eq!(bars, 9);
         }
     }
 
@@ -1226,7 +1215,7 @@ mod tests {
                         [0.0; WAVEFORM_BARS]
                     } else {
                         [
-                            0.25, 0.65, 0.95, 0.45, 0.25, 0.65, 0.95, 0.45, 0.25, 0.65, 0.95, 0.45,
+                            0.18, 0.24, 0.40, 0.63, 0.58, 0.51, 0.36, 0.32, 0.30, 0.29, 0.16, 0.06,
                         ]
                     },
                 };
@@ -1236,7 +1225,9 @@ mod tests {
                 };
                 let mut canvas = Canvas::new(size).unwrap();
                 let mut meter = Levels::default();
-                meter.values = display.levels;
+                if !phase.pulsing() {
+                    meter.values = display.levels;
+                }
                 let mut surface = Surface {
                     display,
                     position: POINT::default(),
@@ -1244,7 +1235,7 @@ mod tests {
                     scale,
                     levels: meter,
                     dirty: true,
-                    phase_since: Instant::now(),
+                    phase_since: Instant::now() - std::time::Duration::from_millis(500),
                     scroll: Scroll::default(),
                 };
                 draw(&mut canvas, &mut surface);
