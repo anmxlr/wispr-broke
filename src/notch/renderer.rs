@@ -182,7 +182,7 @@ impl Canvas {
                 },
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,
-                size as f32 * scale,
+                (size as f32 * scale).round(),
                 w!(""),
             )?;
             format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
@@ -279,7 +279,7 @@ impl Canvas {
                 D2D_POINT_2F { x: left, y: top },
                 &layout,
                 &self.ink,
-                D2D1_DRAW_TEXT_OPTIONS_NO_SNAP | D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                D2D1_DRAW_TEXT_OPTIONS_CLIP,
             );
         }
         Ok(())
@@ -324,7 +324,7 @@ impl Canvas {
                     *unit = b' ' as u16;
                 }
             }
-            let format = self.format(12, false, scale)?;
+            let format = self.format(14, false, scale)?;
             let layout = unsafe {
                 self.write
                     .CreateTextLayout(&units, &format, 1_000_000.0, self.size.cy as f32)?
@@ -409,7 +409,7 @@ impl Canvas {
                 },
                 &cached.layout,
                 &self.ink,
-                D2D1_DRAW_TEXT_OPTIONS_NO_SNAP,
+                D2D1_DRAW_TEXT_OPTIONS_NONE,
             );
             self.target.PopAxisAlignedClip();
         }

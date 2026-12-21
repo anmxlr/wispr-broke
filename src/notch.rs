@@ -617,7 +617,7 @@ fn draw(canvas: &mut Canvas, surface: &mut Surface) {
             canvas.text(
                 &display.label,
                 [16.0, 0.0, width - 16.0, HEIGHT],
-                (12, false, WHITE, DT_CENTER),
+                (14, false, WHITE, DT_CENTER),
                 scale,
             );
         }
@@ -626,20 +626,20 @@ fn draw(canvas: &mut Canvas, surface: &mut Surface) {
                 canvas.text(
                     &display.label,
                     [18.0, 0.0, width - 18.0, HEIGHT],
-                    (12, false, WHITE, DT_CENTER),
+                    (14, false, WHITE, DT_CENTER),
                     scale,
                 );
             } else {
                 canvas.text(
                     &display.label,
                     [18.0, 6.0, width - 18.0, 23.0],
-                    (11, true, WHITE, DT_LEFT),
+                    (12, true, WHITE, DT_LEFT),
                     scale,
                 );
                 canvas.text(
                     &display.detail,
                     [18.0, 23.0, width - 18.0, 38.0],
-                    (10, false, MUTED, DT_LEFT),
+                    (11, false, MUTED, DT_LEFT),
                     scale,
                 );
             }
