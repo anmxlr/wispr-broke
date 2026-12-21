@@ -107,11 +107,26 @@ function CreatorLink({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-const wave = [
-  6, 10, 5, 14, 22, 12, 34, 50, 22, 36, 16, 9, 20, 41, 72, 50, 86, 59, 32, 18,
-  23, 10, 7, 15, 27, 44, 23, 58, 93, 70, 46, 66, 38, 23, 18, 29, 15, 9, 18, 31,
-  20, 45, 62, 39, 28, 17, 26, 13, 8, 12, 6,
-];
+// Static listening meter using the compact notch geometry in src/notch.rs.
+function NotchArtwork() {
+  return (
+    <svg className="wave-print" viewBox="0 0 144 44" aria-hidden="true">
+      <rect width="144" height="44" rx="22" fill="black" />
+      {[7, 11, 14, 10, 13, 8, 10, 7, 5].map((height, i) => (
+        <rect
+          key={i}
+          x={37.7 + i * 8}
+          y={22 - height / 2}
+          width="4.6"
+          height={height}
+          rx="2.3"
+          fill="white"
+        />
+      ))}
+    </svg>
+  );
+}
+
 const pageDescriptions = {
   General: "Set up shortcuts, spoken languages and audio devices.",
   Snippets: "Say a phrase to insert saved text as you dictate.",
@@ -863,11 +878,7 @@ export default function App() {
             <header className="page-heading">
               <h1 className="page-title">{page}</h1>
               <p>{pageDescriptions[page]}</p>
-              <div className="wave-print" aria-hidden="true">
-                {wave.map((height, i) => (
-                  <i key={i} style={{ height: height + "%" }} />
-                ))}
-              </div>
+              <NotchArtwork />
             </header>
             {content}
           </div>

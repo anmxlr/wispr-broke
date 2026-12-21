@@ -202,26 +202,11 @@ p {
 .wave-print {
   position: absolute;
   right: 0;
-  top: 0;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  gap: clamp(3px, 0.4vw, 6px);
-  color: #707070;
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    black 36%,
-    black 64%,
-    transparent
-  );
-  opacity: 0.68;
-}
-.wave-print i {
-  width: 3px;
-  min-height: 3px;
-  border-radius: 3px;
-  background: currentColor;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 144px;
+  height: 44px;
+  pointer-events: none;
 }
 .split,
 .about-layout {
@@ -1333,9 +1318,6 @@ button.model-description:hover:not(:disabled) {
   }
   .topbar nav {
     gap: 14px;
-  }
-  .wave-print {
-    gap: 2px;
   }
   .page-heading {
     margin-bottom: 22px;
