@@ -570,6 +570,33 @@ export default function App() {
                   ],
                   "Position the notch at the top or bottom of your screen.",
                 )}
+                <Row
+                  label="Notch transparency"
+                  help="Fade the black background while keeping the waveform and text visible. At 0% the background is solid."
+                  disabled={p.overlay === "hidden"}
+                >
+                  <input
+                    aria-label="Notch transparency"
+                    className="range"
+                    type="range"
+                    min="0"
+                    max="100"
+                    disabled={p.overlay === "hidden"}
+                    value={p.notchTransparency}
+                    aria-valuetext={String(p.notchTransparency) + "%"}
+                    onChange={(event) =>
+                      update("notchTransparency", Number(event.target.value))
+                    }
+                    style={
+                      {
+                        "--range-progress": String(p.notchTransparency) + "%",
+                      } as React.CSSProperties
+                    }
+                  />
+                  <output className="volume-value">
+                    {p.notchTransparency}%
+                  </output>
+                </Row>
                 {selectRow(
                   "unloadMinutes",
                   "Unload models",

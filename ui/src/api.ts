@@ -22,6 +22,7 @@ export interface Preferences {
   launchOnStartup: boolean;
   showTrayIcon: boolean;
   overlay: string;
+  notchTransparency: number;
   overlayPosition: string;
   unloadMinutes: number;
   pasteMethod: string;

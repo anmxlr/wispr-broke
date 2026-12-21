@@ -28,6 +28,7 @@ test.beforeEach(async ({ page }) => {
         showTrayIcon: true,
         overlay: "live",
         overlayPosition: "top",
+        notchTransparency: 0,
         unloadMinutes: 0,
         pasteMethod: "direct",
         clipboardHandling: "restore",
@@ -784,4 +785,27 @@ test("snippets autosave, edit and delete", async ({ page }) => {
   ]);
   await page.getByRole("button", { name: "Delete snippet 1" }).click();
   await expect.poll(saved).toEqual([]);
+});
+
+test("notch transparency autosaves and survives reopening Settings", async ({
+  page,
+}) => {
+  const advanced = page.getByRole("button", { name: "Advanced", exact: true });
+  await advanced.click();
+  const slider = page.getByRole("slider", { name: "Notch transparency" });
+  await expect(slider).toHaveValue("0");
+  await slider.press("End");
+  await expect(slider).toHaveValue("100");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("test-settings") || "{}").preferences
+            ?.notchTransparency,
+      ),
+    )
+    .toBe(100);
+  await page.reload();
+  await advanced.click();
+  await expect(slider).toHaveValue("100");
 });
