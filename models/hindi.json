@@ -2,7 +2,7 @@
   {
     "id": "maya",
     "name": "Maya Transcribe",
-    "description": "Hindi and Hinglish with English words in Latin script.",
+    "description": "Hindi and English in mixed script. Transcribes after recording.",
     "engine": "transformers",
     "repository": "maya-research/maya-transcribe",
     "revision": "a7acd1a9e0a2476114e7456ef42a71fc3344fdb1",
@@ -47,7 +47,7 @@
   {
     "id": "zero",
     "name": "Zero STT Hinglish",
-    "description": "Shunya Labs \u00b7 Whisper Medium tuned for Hindi-English conversations.",
+    "description": "Shunya Labs \u00b7 Whisper Medium for Hinglish. Transcribes after recording.",
     "engine": "transformers",
     "repository": "shunyalabs/zero-stt-hinglish",
     "revision": "81e08c1c54cf53af2d0d0c39d42fa89c0df4b250",
@@ -112,7 +112,7 @@
   {
     "id": "trelis",
     "name": "Whisper Hinglish",
-    "description": "Trelis \u00b7 Whisper Large v3 preview for mixed-script dictation.",
+    "description": "Trelis \u00b7 Whisper Large v3 for mixed script. Can take minutes after recording on CPU.",
     "engine": "transformers",
     "repository": "Trelis/whisper-hinglish-preview",
     "revision": "eab1188fd2d0e91f2584229b32b3bfe1901c896c",

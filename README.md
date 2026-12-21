@@ -64,7 +64,8 @@ and libraries. Installation needs internet access. Dictation runs offline.
 
 - **AksharSTT V4 and Lite V4** are small CPU options for mixed Hindi and English.
 - **Maya Transcribe**, **Shunya Labs Zero STT Hinglish** and **Trelis Whisper Hinglish**
-  support mixed-script output. These downloads need considerably more memory.
+  support mixed-script output after recording stops. These models need more
+  memory and CPU time. Trelis can take minutes on a CPU.
 - **SraVaani 1.0** and **IndicConformer 600M** use community ONNX exports.
   IndicConformer uses the Hindi decoder.
 

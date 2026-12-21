@@ -134,7 +134,10 @@ def serve(key):
                 response = {"Hello": {}}
             elif "Load" in request:
                 decode = load(key, Path(request["Load"]["path"]).parent)
-                response = {"Loaded": {"capabilities": {"supports_streaming": False}}}
+                response = {"Loaded": {"capabilities": {
+                    "supports_streaming": False,
+                    "batch_only": key in ("maya", "zero", "trelis"),
+                }}}
             elif "Run" in request:
                 import numpy as np
                 audio = np.frombuffer(pcm, dtype="<f4")

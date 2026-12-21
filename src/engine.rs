@@ -149,6 +149,8 @@ pub struct Engine {
     _job: crate::child::Job,
     input: BufWriter<ChildStdin>,
     output: Receiver<Result<Value>>,
+    batch_only: bool,
+    inference_timeout: u64,
     preferences: crate::preferences::Preferences,
 }
 
@@ -160,7 +162,9 @@ impl Engine {
         mut update: impl FnMut(Preview),
     ) -> Result<String> {
         if !streaming {
-            if !self.preferences.long_audio_chunking {
+            // CPU transformer workers split long recordings internally. Re-running
+            // every partial preview would queue minutes of redundant work.
+            if self.batch_only || !self.preferences.long_audio_chunking {
                 let samples = packets.into_iter().collect::<Result<Vec<_>>>()?.concat();
                 if self.preferences.voice_activity_detection
                     && !samples.iter().any(|sample| sample.abs() >= 0.005)
@@ -241,6 +245,8 @@ impl Engine {
             _job: job,
             input,
             output,
+            batch_only: false,
+            inference_timeout: 90,
             preferences: Default::default(),
         };
         thread::Builder::new()
@@ -260,18 +266,31 @@ impl Engine {
     }
 
     pub fn load(&mut self, model: &Path) -> Result<bool> {
+        let optional = model.extension().is_some_and(|ext| ext == "hindi");
         let loaded = self.request(
             json!({"Load": {"path": model, "backend": "Cpu", "device": "Auto"}}),
             &[],
-            90,
+            if optional { 180 } else { 90 },
         )?;
+        let capabilities = &loaded["Loaded"]["capabilities"];
+        self.batch_only = optional && capabilities["batch_only"].as_bool().unwrap_or(false);
+        self.inference_timeout = if self.batch_only { 360 } else { 90 };
         loaded["Loaded"]["capabilities"]["supports_streaming"]
             .as_bool()
             .context("Unexpected response when loading the speech model.")
     }
 
     pub fn run(&mut self, pcm: &[f32]) -> Result<String> {
-        let response = self.request(json!({"Run": {"options": self.run_options()}}), pcm, 90)?;
+        let chunks = if self.batch_only {
+            pcm.len().div_ceil(30 * crate::audio::RATE).max(1) as u64
+        } else {
+            1
+        };
+        let response = self.request(
+            json!({"Run": {"options": self.run_options()}}),
+            pcm,
+            self.inference_timeout * chunks,
+        )?;
         let text = response["Transcript"]["text"]
             .as_str()
             .context("Unexpected speech transcript response.")?;
