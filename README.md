@@ -25,8 +25,8 @@ requires no account, and works offline once the models and runtimes are installe
 | Platform | Download | What's included |
 | --- | --- | --- |
 | Windows 10/11 x64 | [Stable release](https://github.com/anmxlr/wispr-broke/releases/latest) | Dictation, live notch, history and optional local cleanup. The EXE and MSI bundle Whisper Tiny. The portable ZIP needs a separate model. |
-| macOS, Apple Silicon | [Preview ZIP](https://github.com/anmxlr/wispr-broke/releases/download/v0.1.1-alpha.1/wispr-broke-macos-arm64.zip) | Offline dictation with Whisper Tiny. The app is ad hoc signed and has no Apple notarization. |
-| Linux, Ubuntu 24.04 x64 | [Preview archive](https://github.com/anmxlr/wispr-broke/releases/download/v0.1.1-alpha.1/wispr-broke-linux-x64.tar.gz) | Offline dictation with Whisper Tiny. Use X11 for global shortcuts. |
+| macOS, Apple Silicon | [Preview ZIP](https://github.com/anmxlr/wispr-broke/releases/download/v0.1.2-alpha.1/wispr-broke-macos-arm64.zip) | Offline dictation with Whisper Tiny. The app is ad hoc signed and has no Apple notarization. |
+| Linux, Ubuntu 24.04 x64 | [Preview archive](https://github.com/anmxlr/wispr-broke/releases/download/v0.1.2-alpha.1/wispr-broke-linux-x64.tar.gz) | Offline dictation with Whisper Tiny. Use X11 for global shortcuts. |
 
 **Snippets** are included in Windows v0.1.1 and later.
 

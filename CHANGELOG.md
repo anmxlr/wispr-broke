@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 (2026-12-21)
+
+- Register Windows shortcuts before the tray starts and retry conflicts automatically.
+- Give the listening waveform more room and keep its nine rounded bars centered.
+- Replace the loading dots with a light sweep while transcribing and cleaning.
+- Refresh the Apple Silicon and Linux x64 dictation previews from the same source.
+
 ## 0.1.1 (2026-12-19)
 
 - Add spoken snippets with live expansion and an autosaving Settings tab on Windows.
