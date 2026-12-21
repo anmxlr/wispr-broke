@@ -45,6 +45,7 @@ pub struct Display {
 }
 
 pub(crate) const WAVEFORM_BARS: usize = crate::audio::SPECTRUM_BANDS;
+const NOTCH_SCALE: f32 = 0.88;
 const HEIGHT: f32 = 44.0;
 const COMPACT_WIDTH: f32 = 208.0;
 const COMPACT_HEIGHT: f32 = 44.0;
@@ -230,7 +231,8 @@ pub fn show(window: HWND, anchor: HWND, display: Display, reposition: bool) {
                 SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
             );
         }
-        let scale = GetDpiForWindow(window).max(96) as f32 / 96.0;
+        let dpi_scale = GetDpiForWindow(window).max(96) as f32 / 96.0;
+        let scale = dpi_scale * NOTCH_SCALE;
         let width = ((display.width() * scale).round() as i32).min(work.right - work.left);
         let size = SIZE {
             cx: width,
@@ -239,9 +241,9 @@ pub fn show(window: HWND, anchor: HWND, display: Display, reposition: bool) {
         let position = POINT {
             x: center - width / 2,
             y: if BOTTOM.load(std::sync::atomic::Ordering::Relaxed) {
-                work.bottom - size.cy - (12.0 * scale).round() as i32
+                work.bottom - size.cy - (12.0 * dpi_scale).round() as i32
             } else {
-                work.top + (4.0 * scale).round() as i32
+                work.top + (4.0 * dpi_scale).round() as i32
             },
         };
         let mut surface = SURFACE.lock().expect("notch state");
@@ -1188,7 +1190,8 @@ mod tests {
     fn render_design_samples() {
         let output = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".artifacts/notch");
         std::fs::create_dir_all(&output).unwrap();
-        for scale in [1.0, 1.25, 1.5, 2.0] {
+        for dpi_scale in [1.0, 1.25, 1.5, 2.0] {
+            let scale = dpi_scale * NOTCH_SCALE;
             let samples = [
                 ("ready", Phase::Listening, "", "", None),
                 ("quiet", Phase::Listening, "", "", None),
@@ -1276,7 +1279,7 @@ mod tests {
                     let tone = (pixel & 255) + background;
                     bitmap.extend_from_slice(&(0xff00_0000 | (tone * 0x010101)).to_le_bytes());
                 }
-                std::fs::write(output.join(format!("{name}-{}x.bmp", scale)), bitmap).unwrap();
+                std::fs::write(output.join(format!("{name}-{dpi_scale}x.bmp")), bitmap).unwrap();
             }
         }
     }
