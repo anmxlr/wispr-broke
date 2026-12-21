@@ -39,6 +39,11 @@ especially in an editor containing sensitive information.
 ## Network use
 
 - Model downloads contact Hugging Face over HTTPS and verify catalog hashes.
+- Installing a Hindi model uses uv to obtain Python and packages from Python
+  distribution hosts and package registries. Model files live in `models/hindi`
+  and isolated environments in `runtimes` under the app data folder.
+  Local workers receive audio over a pipe. Hugging Face runs in offline mode
+  during inference and Needle telemetry is disabled.
 - Dependency installation and building from source contact package registries.
 - Cleanup requests use a local loopback server with a generated API key.
 - Source-code, donation, and other explicitly opened links use the system browser.

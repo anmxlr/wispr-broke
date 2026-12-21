@@ -55,6 +55,23 @@ on your hardware and the model you choose.
 
 ![Cleanup settings with the local engine selector and available models](docs/screenshots/cleanup.png)
 
+## Hindi and Hinglish on Windows
+
+Open **Settings > Models > Transcriber > Hindi**. Choose **Install**, keep Settings
+open while the model loads, then choose **Select**. Setup uses [uv](https://docs.astral.sh/uv/getting-started/installation/)
+to create an isolated local Python environment. The listed sizes exclude Python
+and libraries. Installation needs internet access. Dictation runs offline.
+
+- **AksharSTT V4 and Lite V4** are small CPU options for mixed Hindi and English.
+- **Maya Transcribe**, **Shunya Labs Zero STT Hinglish** and **Trelis Whisper Hinglish**
+  support mixed-script output. These downloads need considerably more memory.
+- **SraVaani 1.0** and **IndicConformer 600M** use community ONNX exports.
+  IndicConformer uses the Hindi decoder.
+
+The [Hindi catalog](models/hindi.json) pins each source and file checksum.
+Each model has a Hugging Face link in Settings with the publisher's terms.
+Model deletion leaves shared runtime libraries available for other models.
+
 ## Personal dictionary
 
 Open **Settings > Advanced > Transcription > Custom words**. Add names,
