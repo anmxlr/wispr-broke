@@ -809,3 +809,57 @@ test("notch transparency autosaves and survives reopening Settings", async ({
   await advanced.click();
   await expect(slider).toHaveValue("100");
 });
+
+test("Hindi models expand, filter, select and stay out of Cleanup", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const original = window.__WISPR_BROKE_TEST_API__!;
+    window.__WISPR_BROKE_TEST_API__ = async (action, payload) => {
+      const value = await original(action, payload);
+      if (action !== "models") return value;
+      return {
+        ...(value as object),
+        hindi: {
+          hasUv: true,
+          items: [
+            {
+              id: "lite",
+              name: "AksharSTT Lite V4",
+              description: "CPU",
+              size: 20363295,
+              path: "C:/models/AksharSTT Lite V4.hindi",
+            },
+            {
+              id: "maya",
+              name: "Maya Transcribe",
+              description: "Mixed script",
+              size: 1576363263,
+              path: null,
+            },
+          ],
+        },
+      };
+    };
+  });
+  await page.getByRole("button", { name: "Models", exact: true }).click();
+  const group = page.getByRole("button", { name: /^Hindi / });
+  await group.click();
+  await expect(
+    page.getByRole("button", { name: "Install Maya Transcribe" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Select AksharSTT Lite V4" }).click();
+  await expect(page.locator("#hindi-models .selected-label")).toHaveText(
+    "Selected",
+  );
+  await group.click();
+  await page
+    .getByRole("textbox", { name: "Search transcriber models" })
+    .fill("maya");
+  await expect(
+    page.getByRole("button", { name: "Install Maya Transcribe" }),
+  ).toBeVisible();
+  await expect(page.locator("#hindi-models")).not.toContainText("AksharSTT");
+  await page.getByRole("tab", { name: "Cleanup", exact: true }).click();
+  await expect(group).toBeHidden();
+});

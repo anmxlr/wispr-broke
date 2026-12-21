@@ -205,7 +205,14 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
             let draft: Draft = serde_json::from_value(payload)?;
             // Only newly selected paths require files to exist. Preferences must still
             // save on first launch or after a previously selected file was moved.
-            if draft.speech_model != settings.speech_model {
+            if draft.speech_model != settings.speech_model
+                && draft
+                    .speech_model
+                    .extension()
+                    .is_some_and(|ext| ext == "hindi")
+            {
+                models::hindi::selected(&settings.root, &draft.speech_model)?;
+            } else if draft.speech_model != settings.speech_model {
                 crate::settings::validate_file(&draft.speech_model, "gguf", "Speech model")?;
             }
             for (selected, previous, extension, label) in [
@@ -321,9 +328,41 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
                 .map_err(|_| anyhow::anyhow!("Download is busy."))?
                 .as_ref()
                 .is_some_and(|(active, _)| *active == kind);
-            Ok(
-                json!({"installed": installed, "catalog": catalog, "directory": library.directory, "downloading": downloading}),
-            )
+            let hindi = if kind == models::Kind::Speech {
+                models::hindi::list(&settings.root)?
+            } else {
+                Value::Null
+            };
+            Ok(json!({
+                "hindi": hindi, "installed": installed, "catalog": catalog,
+                "directory": library.directory, "downloading": downloading
+            }))
+        }
+        "uv_setup" => {
+            integration::open(
+                HWND(owner as *mut _),
+                "https://docs.astral.sh/uv/getting-started/installation/",
+            )?;
+            Ok(Value::Null)
+        }
+        "hindi_source" | "hindi_delete" | "hindi_install" => {
+            let model =
+                models::hindi::find(payload["id"].as_str().context("Select a Hindi model.")?)?;
+            if action == "hindi_source" {
+                integration::open(HWND(owner as *mut _), &model.source())?;
+            } else {
+                let mut slot = backend
+                    .download
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("Download is busy."))?;
+                ensure!(slot.is_none(), "A download is in progress.");
+                if action == "hindi_delete" {
+                    model.delete(&settings.root, &settings.speech_model)?;
+                } else {
+                    *slot = Some((models::Kind::Speech, model.download(&settings.root)?));
+                }
+            }
+            Ok(Value::Null)
         }
         "model_source" => {
             let library = models::Library::open(kind(&payload)?, &settings.root, Path::new(""))?;

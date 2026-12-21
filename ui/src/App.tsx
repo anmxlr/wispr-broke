@@ -847,7 +847,9 @@ export default function App() {
             title={draft.speechModel}
           >
             <Cpu size={14} />
-            <span>{fileName(draft.speechModel).replace(/\.gguf$/i, "")}</span>
+            <span>
+              {fileName(draft.speechModel).replace(/\.(gguf|hindi)$/i, "")}
+            </span>
           </button>
           <span className="version">v{draft.version}</span>
           <div
@@ -1267,6 +1269,7 @@ function ModelSection({
   report: (error: unknown) => void;
   notify: (text: string) => void;
 }) {
+  const [hindiOpen, setHindiOpen] = useState(false);
   const [library, setLibrary] = useState<Library>();
   const [query, setQuery] = useState("");
   const [progress, setProgress] = useState<{ done: number; total: number }>();
@@ -1336,7 +1339,29 @@ function ModelSection({
     }
   }
   const matches = (text: string) =>
-    text.toLowerCase().includes(query.toLowerCase());
+    text.toLowerCase().includes(query.trim().toLowerCase());
+  const hindi = kind === "speech" ? library?.hindi : undefined;
+  const hindiItems =
+    hindi?.items.filter((item) =>
+      matches("Hindi Hinglish " + item.name + " " + item.description),
+    ) ?? [];
+  const expanded = hindiOpen || !!query.trim();
+  const installing = hindi?.items.find((item) => item.size === progress?.total);
+  const stage =
+    progress?.done === 0 && installing
+      ? "Preparing local runtime"
+      : progress && progress.done === progress.total
+        ? "Verifying model"
+        : null;
+  async function installHindi(id: string) {
+    try {
+      await api("hindi_install", { id });
+      setHindiOpen(true);
+      setDownload(true);
+    } catch (error) {
+      report(error);
+    }
+  }
   return (
     <Section
       title={kind === "speech" ? "Transcriber" : "Cleanup"}
@@ -1441,10 +1466,161 @@ function ModelSection({
                 )}
               </div>
             ))}
-          {library.installed.length === 0 && (
-            <p className="no-models">
-              No models installed. Add a local GGUF or download one below.
-            </p>
+          {library.installed.length === 0 &&
+            !hindi?.items.some((item) => item.path) && (
+              <p className="no-models">
+                No models installed. Add a local GGUF or download one below.
+              </p>
+            )}
+          {download && (
+            <div className="download-progress">
+              <div>
+                <span>
+                  {installing && installing.name + " - "}
+                  {stage ??
+                    (progress?.done
+                      ? `${sizeLabel(progress.done)} / ${sizeLabel(progress.total)}`
+                      : "Starting download…")}
+                </span>
+                <button
+                  className="text-button"
+                  onClick={() =>
+                    void api("download_cancel")
+                      .then(() => {
+                        setDownload(false);
+                        setProgress(undefined);
+                      })
+                      .catch(report)
+                  }
+                >
+                  Cancel download
+                </button>
+              </div>
+              <progress
+                max={progress?.total || 1}
+                value={progress?.done || undefined}
+              />
+            </div>
+          )}
+          {hindi && hindiItems.length > 0 && (
+            <div className="hindi-section">
+              <button
+                type="button"
+                className="hindi-toggle"
+                aria-expanded={expanded}
+                aria-controls="hindi-models"
+                onClick={() => {
+                  if (query.trim()) setQuery("");
+                  setHindiOpen(!expanded);
+                }}
+              >
+                <strong>Hindi</strong>
+                <span>
+                  {hindi.items.find(
+                    (item) => item.path && samePath(item.path, selected),
+                  )?.name ?? "Hindi & Hinglish"}
+                </span>
+                <span>
+                  {hindiItems.length}{" "}
+                  {hindiItems.length === 1 ? "model" : "models"}
+                </span>
+                <span aria-hidden="true">{expanded ? "\u2212" : "+"}</span>
+              </button>
+              <div id="hindi-models" hidden={!expanded}>
+                <p className="hindi-info">
+                  {hindi.hasUv ? (
+                    "Keep Settings open during installation. Model sizes exclude the shared Python runtime."
+                  ) : (
+                    <>
+                      Install uv to download these models, then restart Wispr
+                      Broke.{" "}
+                      <button
+                        className="text-button"
+                        onClick={() => void api("uv_setup").catch(report)}
+                      >
+                        Get uv <ExternalLink size={12} />
+                      </button>
+                    </>
+                  )}
+                </p>
+                {hindiItems.map((item) => {
+                  const active = !!item.path && samePath(item.path, selected);
+                  return (
+                    <div
+                      className={active ? "model-row selected" : "model-row"}
+                      key={item.id}
+                    >
+                      <div className="model-description">
+                        <strong>{item.name}</strong>
+                        <span>{item.description}</span>
+                        <button
+                          className="text-button model-source"
+                          aria-label={"View " + item.name + " on Hugging Face"}
+                          onClick={() =>
+                            void api("hindi_source", { id: item.id }).catch(
+                              report,
+                            )
+                          }
+                        >
+                          Hugging Face <ExternalLink size={11} />
+                        </button>
+                      </div>
+                      <span className="model-size">{sizeLabel(item.size)}</span>
+                      {active ? (
+                        <span className="selected-label">Selected</span>
+                      ) : (
+                        <>
+                          <button
+                            disabled={download || (!item.path && !hindi.hasUv)}
+                            aria-label={
+                              (item.path ? "Select " : "Install ") + item.name
+                            }
+                            onClick={() =>
+                              item.path
+                                ? onSelect(item.path)
+                                : void installHindi(item.id)
+                            }
+                          >
+                            {item.path ? "Select" : "Install"}
+                          </button>
+                          {item.path && (
+                            <button
+                              disabled={download}
+                              className="icon-button"
+                              aria-label={"Delete " + item.name}
+                              onClick={() => setDeleting(item.id)}
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          )}
+                        </>
+                      )}
+                      {deleting === item.id && (
+                        <div className="inline-confirm model-confirm">
+                          <span>Delete {item.name}?</span>
+                          <button onClick={() => setDeleting("")}>
+                            Cancel
+                          </button>
+                          <button
+                            className="danger"
+                            onClick={() =>
+                              void api("hindi_delete", { id: item.id })
+                                .then(() => {
+                                  setDeleting("");
+                                  return reload();
+                                })
+                                .catch(report)
+                            }
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
           <div className="model-group-label">Available to download</div>
           <div className="catalog-grid">
@@ -1529,31 +1705,6 @@ function ModelSection({
               })}
           </div>
         </>
-      )}
-      {download && (
-        <div className="download-progress">
-          <div>
-            <span>
-              {progress
-                ? `${sizeLabel(progress.done)} / ${sizeLabel(progress.total)}`
-                : "Starting download…"}
-            </span>
-            <button
-              className="text-button"
-              onClick={() =>
-                void api("download_cancel")
-                  .then(() => {
-                    setDownload(false);
-                    setProgress(undefined);
-                  })
-                  .catch(report)
-              }
-            >
-              Cancel download
-            </button>
-          </div>
-          <progress max={progress?.total || 1} value={progress?.done || 0} />
-        </div>
       )}
     </Section>
   );

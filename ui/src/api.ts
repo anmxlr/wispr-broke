@@ -91,6 +91,16 @@ export interface CatalogItem {
   variants: { quant: string; size: number; path: string | null }[];
 }
 export interface Library {
+  hindi?: {
+    hasUv: boolean;
+    items: {
+      id: string;
+      name: string;
+      description: string;
+      size: number;
+      path: string | null;
+    }[];
+  };
   installed: Installed[];
   catalog: CatalogItem[];
   directory: string;
