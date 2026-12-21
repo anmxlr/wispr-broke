@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const snapshot = {
+      speechLanguages: ["en", "fr", "hi", "de", "ta"],
       root: "C:\\WisprBroke",
       logs: "C:\\WisprBroke\\logs",
       version: "0.1.0",
@@ -663,12 +664,12 @@ test("brand artwork and local typography render in both appearances", async ({
   }
 });
 
-test("settings omit removed language controls and link the creator in footer and About", async ({
+test("settings show preferred languages and link the creator in footer and About", async ({
   page,
 }) => {
   await expect(
     page.getByText("Preferred languages", { exact: true }),
-  ).toHaveCount(0);
+  ).toHaveCount(1);
   await expect(page.getByText("Your workspace", { exact: true })).toHaveCount(
     0,
   );
@@ -825,6 +826,7 @@ test("Hindi models expand, filter, select and stay out of Cleanup", async ({
           items: [
             {
               id: "lite",
+              languages: ["hi", "en"],
               name: "AksharSTT Lite V4",
               description: "CPU",
               size: 20363295,
@@ -832,6 +834,7 @@ test("Hindi models expand, filter, select and stay out of Cleanup", async ({
             },
             {
               id: "maya",
+              languages: ["hi", "en"],
               name: "Maya Transcribe",
               description: "Mixed script",
               size: 1576363263,
@@ -862,4 +865,45 @@ test("Hindi models expand, filter, select and stay out of Cleanup", async ({
   await expect(page.locator("#hindi-models")).not.toContainText("AksharSTT");
   await page.getByRole("tab", { name: "Cleanup", exact: true }).click();
   await expect(group).toBeHidden();
+});
+
+test("spoken languages autosave, filter by coverage and leave cleanup alone", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Add language" }).click();
+  const search = page.getByRole("textbox", { name: "Search languages" });
+  await search.fill("\u0939\u093f\u0928\u094d\u0926\u0940");
+  await expect(page.getByRole("button", { name: /^Hindi/ })).toBeVisible();
+  await search.press("Enter");
+  await search.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Remove Hindi" }),
+  ).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("test-settings") || "{}").preferences
+            ?.preferredLanguages,
+      ),
+    )
+    .toEqual(["en", "hi"]);
+  await page.reload();
+  await page.getByRole("button", { name: "Browse models" }).click();
+  await expect(
+    page.getByText("No models match these filters.", { exact: false }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Match any selected language" })
+    .click();
+  await expect(page.getByText("Whisper Small", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Remove English" }).click();
+  await expect(page.getByText("Whisper Small", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Show all models" }).click();
+  await expect(page.getByText("Whisper Small", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Cleanup", exact: true }).click();
+  await expect(
+    page.getByText("Wispr Broke Cleanup", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add language" })).toBeHidden();
 });

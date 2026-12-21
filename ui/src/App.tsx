@@ -1,4 +1,11 @@
 import {
+  LanguagePicker,
+  languageName,
+  supports,
+  type LanguagePreferences,
+  type Coverage,
+} from "./LanguagePicker";
+import {
   useCallback,
   useEffect,
   useRef,
@@ -10,6 +17,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "@tauri-apps/api/core";
 import { Autosave, type SaveStatus } from "./autosave";
 import {
+  Languages,
   AudioLines,
   TextQuote,
   TextCursorInput,
@@ -105,7 +113,7 @@ const wave = [
   20, 45, 62, 39, 28, 17, 26, 13, 8, 12, 6,
 ];
 const pageDescriptions = {
-  General: "Set up your keyboard shortcuts and audio devices.",
+  General: "Set up shortcuts, spoken languages and audio devices.",
   Snippets: "Say a phrase to insert saved text as you dictate.",
   History: "Saved recordings and transcripts, kept on this device.",
   Models: "Choose the local models for dictation and cleanup.",
@@ -275,6 +283,11 @@ export default function App() {
       ...current,
       preferences: { ...current.preferences, [key]: value },
     }));
+  const languages: LanguagePreferences = {
+    codes: draft.speechLanguages,
+    selected: p.preferredLanguages,
+    change: (codes) => update("preferredLanguages", codes),
+  };
   const selectPath = (
     key: "speechModel" | "enhancerModel" | "llamaServer",
     value: string,
@@ -411,6 +424,24 @@ export default function App() {
               </article>
             </div>
           </section>
+          <Section
+            title="Preferred languages"
+            icon={Languages}
+            action={
+              <button
+                className="text-button"
+                onClick={() => changePage("Models")}
+              >
+                Browse models
+              </button>
+            }
+          >
+            <LanguagePicker {...languages} />
+            <p className="language-help">
+              Choose the languages you speak to find compatible transcription
+              models. Leave empty to browse all models.
+            </p>
+          </Section>
           <div className="split">
             <Section title="Recording" icon={Mic}>
               <Row
@@ -523,6 +554,7 @@ export default function App() {
     case "Models":
       content = (
         <ModelsPage
+          languages={languages}
           draft={draft}
           selectPath={selectPath}
           report={report}
@@ -1140,12 +1172,14 @@ function HistoryPage({
 }
 
 function ModelsPage({
+  languages,
   draft,
   selectPath,
   report,
   notify,
 }: {
   draft: Snapshot;
+  languages: LanguagePreferences;
   selectPath: (
     key: "speechModel" | "enhancerModel" | "llamaServer",
     path: string,
@@ -1208,6 +1242,7 @@ function ModelsPage({
       >
         <ModelSection
           kind="speech"
+          languages={languages}
           selected={draft.speechModel}
           onSelect={(path) => selectPath("speechModel", path)}
           report={report}
@@ -1257,6 +1292,7 @@ function ModelsPage({
 }
 
 function ModelSection({
+  languages,
   kind,
   selected,
   onSelect,
@@ -1264,6 +1300,7 @@ function ModelSection({
   notify,
 }: {
   kind: ModelKind;
+  languages?: LanguagePreferences;
   selected: string;
   onSelect: (path: string) => void;
   report: (error: unknown) => void;
@@ -1341,11 +1378,50 @@ function ModelSection({
   const matches = (text: string) =>
     text.toLowerCase().includes(query.trim().toLowerCase());
   const hindi = kind === "speech" ? library?.hindi : undefined;
+  const [coverage, setCoverage] = useState<Coverage>("every");
+  const preferred = languages?.selected ?? [];
+  const mode =
+    preferred.length === 1 && coverage === "any" ? "every" : coverage;
+  const inScope = (codes: string[]) => supports(codes, preferred, mode);
   const hindiItems =
-    hindi?.items.filter((item) =>
-      matches("Hindi Hinglish " + item.name + " " + item.description),
+    hindi?.items.filter(
+      (item) =>
+        inScope(item.languages) &&
+        matches("Hindi Hinglish " + item.name + " " + item.description),
     ) ?? [];
-  const expanded = hindiOpen || !!query.trim();
+  const candidates =
+    library?.catalog.filter((item) =>
+      matches(item.model.name + " " + item.model.description),
+    ) ?? [];
+  const catalog = candidates.filter((item) => inScope(item.model.languages));
+  if (preferred.length > 0 && mode !== "every") {
+    const count = (item: CatalogItem) =>
+      preferred.filter((code) => item.model.languages.includes(code)).length;
+    catalog.sort((a, b) => count(b) - count(a));
+  }
+  const [collapsed, setCollapsed] = useState(false);
+  const expanded =
+    !collapsed && (hindiOpen || !!query.trim() || preferred.includes("hi"));
+  const matchLabel = (codes: string[]) => {
+    if (!preferred.length) return null;
+    const supported = preferred.filter((code) => codes.includes(code));
+    return (
+      <span className="coverage-label">
+        {supported.length
+          ? supported.map(languageName).join(", ")
+          : "No preferred language"}
+      </span>
+    );
+  };
+  const selectedLanguages =
+    hindi?.items.find((item) => item.path && samePath(item.path, selected))
+      ?.languages ??
+    library?.catalog.find((item) =>
+      item.variants.some((file) => file.path && samePath(file.path, selected)),
+    )?.model.languages;
+  const missing = selectedLanguages
+    ? preferred.filter((code) => !selectedLanguages.includes(code))
+    : [];
   const installing = hindi?.items.find((item) => item.size === progress?.total);
   const stage =
     progress?.done === 0 && installing
@@ -1356,6 +1432,7 @@ function ModelSection({
   async function installHindi(id: string) {
     try {
       await api("hindi_install", { id });
+      setCollapsed(false);
       setHindiOpen(true);
       setDownload(true);
     } catch (error) {
@@ -1379,13 +1456,59 @@ function ModelSection({
         </button>
       }
     >
+      {languages && (
+        <div className="catalog-languages">
+          <div className="language-heading">
+            <strong>Preferred languages</strong>
+            {preferred.length > 0 && (
+              <Dropdown
+                compact
+                label="Filter by language support"
+                value={mode}
+                onChange={(value) => setCoverage(value as Coverage)}
+                options={[
+                  {
+                    value: "every",
+                    label:
+                      preferred.length === 1
+                        ? "Matching models"
+                        : "All selected languages",
+                  },
+                  ...(preferred.length > 1
+                    ? [{ value: "any", label: "Any selected language" }]
+                    : []),
+                  { value: "all", label: "All models" },
+                ]}
+              />
+            )}
+          </div>
+          <LanguagePicker
+            {...languages}
+            change={(codes) => {
+              setCoverage("every");
+              setCollapsed(false);
+              languages.change(codes);
+            }}
+          />
+          {missing.length > 0 && (
+            <p className="language-help">
+              The selected model does not list support for{" "}
+              {missing.map(languageName).join(", ")}. Choose a compatible model
+              below.
+            </p>
+          )}
+        </div>
+      )}
       <div className="model-search">
         <Search size={17} />
         <input
           aria-label={`Search ${kind === "speech" ? "transcriber" : "cleanup"} models`}
           placeholder="Search models"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            setCollapsed(false);
+            setQuery(event.target.value);
+          }}
         />
       </div>
       {!library ? (
@@ -1510,7 +1633,7 @@ function ModelSection({
                 aria-expanded={expanded}
                 aria-controls="hindi-models"
                 onClick={() => {
-                  if (query.trim()) setQuery("");
+                  setCollapsed(expanded);
                   setHindiOpen(!expanded);
                 }}
               >
@@ -1552,6 +1675,7 @@ function ModelSection({
                     >
                       <div className="model-description">
                         <strong>{item.name}</strong>
+                        {matchLabel(item.languages)}
                         <span>{item.description}</span>
                         <button
                           className="text-button model-source"
@@ -1622,87 +1746,114 @@ function ModelSection({
               </div>
             </div>
           )}
-          <div className="model-group-label">Available to download</div>
+          {languages && !catalog.length && !hindiItems.length && (
+            <p className="no-models" role="status">
+              No models match these filters.{" "}
+              {query.trim() ? (
+                <button className="text-button" onClick={() => setQuery("")}>
+                  Clear search
+                </button>
+              ) : (
+                <button
+                  className="text-button"
+                  onClick={() =>
+                    setCoverage(
+                      preferred.length > 1 && mode === "every" ? "any" : "all",
+                    )
+                  }
+                >
+                  {preferred.length > 1 && mode === "every"
+                    ? "Match any selected language"
+                    : "Show all models"}
+                </button>
+              )}
+            </p>
+          )}
+          {catalog.length > 0 && (
+            <div className="model-group-label">
+              {preferred.length && mode !== "all"
+                ? "For your languages"
+                : "Available to download"}{" "}
+              {languages && <span>({catalog.length})</span>}
+            </div>
+          )}
           <div className="catalog-grid">
-            {library.catalog
-              .filter((item) =>
-                matches(`${item.model.name} ${item.model.description}`),
-              )
-              .map((item) => {
-                const variant =
-                  variants[item.index] ??
-                  Math.max(
-                    0,
-                    item.variants.findIndex(
-                      (file) => file.quant === item.model.defaultQuant,
-                    ),
-                  );
-                const file = item.variants[variant];
-                return (
-                  <div className="model-row" key={item.index}>
-                    <button
-                      className="model-status downloadable"
-                      aria-label={
-                        file.path
-                          ? `Select ${item.model.name}`
-                          : `Download ${item.model.name}`
-                      }
-                      disabled={download}
-                      onClick={() =>
-                        file.path
-                          ? onSelect(file.path)
-                          : void start(item, variant)
-                      }
-                    >
-                      {file.path ? <Check size={16} /> : <Download size={16} />}
-                    </button>
-                    <div className="model-description">
-                      <div className="model-name">
-                        <strong>{item.model.name}</strong>
-                        {item.model.recommended && (
-                          <span className="badge">Recommended</span>
-                        )}
-                      </div>
-                      <span>{item.model.description}</span>
-                      <div className="model-tags">
-                        {item.model.streaming && <span>Live preview</span>}
-                        {item.model.translate && <span>Translates</span>}
-                        <span>{item.model.license}</span>
-                        {item.sourceUrl && (
-                          <button
-                            className="text-button model-source"
-                            aria-label={`View ${item.model.name} on Hugging Face`}
-                            onClick={() =>
-                              void api("model_source", {
-                                kind,
-                                model: item.index,
-                              }).catch(report)
-                            }
-                          >
-                            View on Hugging Face <ExternalLink size={11} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <Dropdown
-                      compact
-                      label={`Quantization for ${item.model.name}`}
-                      value={variant}
-                      onChange={(value) =>
-                        setVariants((current) => ({
-                          ...current,
-                          [item.index]: Number(value),
-                        }))
-                      }
-                      options={item.variants.map((file, index) => ({
-                        value: String(index),
-                        label: file.quant,
-                      }))}
-                    />
-                    <span className="model-size">{sizeLabel(file.size)}</span>
-                  </div>
+            {catalog.map((item) => {
+              const variant =
+                variants[item.index] ??
+                Math.max(
+                  0,
+                  item.variants.findIndex(
+                    (file) => file.quant === item.model.defaultQuant,
+                  ),
                 );
-              })}
+              const file = item.variants[variant];
+              return (
+                <div className="model-row" key={item.index}>
+                  <button
+                    className="model-status downloadable"
+                    aria-label={
+                      file.path
+                        ? `Select ${item.model.name}`
+                        : `Download ${item.model.name}`
+                    }
+                    disabled={download}
+                    onClick={() =>
+                      file.path
+                        ? onSelect(file.path)
+                        : void start(item, variant)
+                    }
+                  >
+                    {file.path ? <Check size={16} /> : <Download size={16} />}
+                  </button>
+                  <div className="model-description">
+                    <div className="model-name">
+                      <strong>{item.model.name}</strong>
+                      {item.model.recommended && (
+                        <span className="badge">Recommended</span>
+                      )}
+                    </div>
+                    {matchLabel(item.model.languages)}
+                    <span>{item.model.description}</span>
+                    <div className="model-tags">
+                      {item.model.streaming && <span>Live preview</span>}
+                      {item.model.translate && <span>Translates</span>}
+                      <span>{item.model.license}</span>
+                      {item.sourceUrl && (
+                        <button
+                          className="text-button model-source"
+                          aria-label={`View ${item.model.name} on Hugging Face`}
+                          onClick={() =>
+                            void api("model_source", {
+                              kind,
+                              model: item.index,
+                            }).catch(report)
+                          }
+                        >
+                          View on Hugging Face <ExternalLink size={11} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <Dropdown
+                    compact
+                    label={`Quantization for ${item.model.name}`}
+                    value={variant}
+                    onChange={(value) =>
+                      setVariants((current) => ({
+                        ...current,
+                        [item.index]: Number(value),
+                      }))
+                    }
+                    options={item.variants.map((file, index) => ({
+                      value: String(index),
+                      label: file.quant,
+                    }))}
+                  />
+                  <span className="model-size">{sizeLabel(file.size)}</span>
+                </div>
+              );
+            })}
           </div>
         </>
       )}

@@ -1522,3 +1522,116 @@ button.model-description:hover:not(:disabled) {
   padding: 0;
   font-size: 11px;
 }
+
+.catalog-languages {
+  border-bottom: 1px solid var(--border);
+}
+.language-heading,
+.language-chips,
+.language-options button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.language-heading {
+  padding: 14px 18px 0;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.language-chips {
+  flex-wrap: wrap;
+  padding: 16px 18px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.language-chip,
+.language-add {
+  border-radius: 99px;
+  min-height: 32px;
+  padding: 6px 12px;
+  gap: 7px;
+  background: var(--field);
+  color: var(--text);
+  border: 0;
+}
+button.language-chip,
+button.language-chip:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.language-help {
+  margin: 0;
+  padding: 0 18px 16px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.language-browser {
+  margin: 0 16px 16px;
+  background: var(--field);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.language-browser .model-search {
+  padding: 7px 14px;
+}
+.language-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr));
+  max-height: min(270px, 38vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  gap: 3px;
+}
+.language-options button {
+  background: transparent;
+  justify-content: space-between;
+  padding: 9px 12px;
+  text-align: left;
+  min-height: 46px;
+  border: 0;
+  color: var(--text);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.language-options button[aria-pressed="true"] {
+  background: var(--surface);
+}
+.language-options small {
+  display: block;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.language-options .no-models {
+  grid-column: 1/-1;
+}
+.model-description .coverage-label {
+  color: var(--text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-height: 740px) {
+  .content[data-page="General"] .page-heading,
+  .content[data-page="General"] .language-help {
+    display: none;
+  }
+  .content[data-page="General"] > .section:has(.language-picker) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+  .content[data-page="General"] > .section .section-heading {
+    display: contents;
+  }
+  .content[data-page="General"] > .section .section-heading .text-button {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .content[data-page="General"] .language-chips {
+    padding: 6px 10px;
+  }
+}

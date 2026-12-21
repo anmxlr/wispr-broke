@@ -55,6 +55,18 @@ on your hardware and the model you choose.
 
 ![Cleanup settings with the local engine selector and available models](docs/screenshots/cleanup.png)
 
+## Find a transcription model by language
+
+In **Settings > General > Preferred languages**, search by English name, native
+name or language code. **Browse models** opens **Models > Transcriber** with
+models that support all your choices. Switch to any selected language for
+partial matches, or clear your choices to see the full catalog.
+
+The catalog includes 73 speech models across 101 languages. Choosing a language
+doesn't download or switch models. When you choose one supported language, the
+app sends it as a hint to the speech engine. With multiple languages, the model
+handles language detection where available.
+
 ## Hindi and Hinglish on Windows
 
 Open **Settings > Models > Transcriber > Hindi**. Choose **Install**, keep Settings

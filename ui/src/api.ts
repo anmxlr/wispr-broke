@@ -37,6 +37,7 @@ export interface Preferences {
   appTheme: string;
 }
 export interface Snapshot {
+  speechLanguages: string[];
   preferences: Preferences;
   speechModel: string;
   enhancerModel: string;
@@ -95,6 +96,7 @@ export interface Library {
     hasUv: boolean;
     items: {
       id: string;
+      languages: string[];
       name: string;
       description: string;
       size: number;
