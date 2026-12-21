@@ -189,6 +189,30 @@ pub struct Installed {
     pub size: u64,
 }
 
+fn normalize_languages(tags: &mut Vec<String>) {
+    for tag in tags.iter_mut() {
+        *tag = crate::engine::language_id(tag);
+    }
+    tags.sort();
+    tags.dedup();
+}
+
+pub fn speech_languages() -> &'static [String] {
+    static CODES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    CODES.get_or_init(|| {
+        let catalog: Catalog =
+            serde_json::from_str(include_str!("../models/dictation-catalog.json"))
+                .expect("valid speech catalog");
+        let mut tags: Vec<_> = catalog
+            .models
+            .into_iter()
+            .flat_map(|m| m.languages)
+            .collect();
+        normalize_languages(&mut tags);
+        tags
+    })
+}
+
 impl Library {
     pub fn open(kind: Kind, root: &Path, configured: &Path) -> Result<Self> {
         let source = match kind {
@@ -197,6 +221,9 @@ impl Library {
         };
         let Catalog { mut models } =
             serde_json::from_str(source).context("Could not open the model catalog.")?;
+        for model in &mut models {
+            normalize_languages(&mut model.languages);
+        }
         models.sort_by_key(|model| (!model.recommended, model.name.to_lowercase()));
         let directory = kind.folder(root);
         let mut directories = vec![directory.clone()];
@@ -526,6 +553,34 @@ fn file_sha256(path: &Path, cancel: &AtomicBool) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speech_catalog_covers_all_languages_and_downloads() {
+        let library = Library::open(Kind::Speech, &env::temp_dir(), Path::new("")).unwrap();
+        assert_eq!(library.catalog.len(), 73);
+        assert_eq!(
+            library.catalog.iter().map(|m| m.files.len()).sum::<usize>(),
+            385
+        );
+        assert_eq!(speech_languages().len(), 101);
+        assert!(
+            library
+                .catalog
+                .iter()
+                .all(|m| !m.languages.is_empty()
+                    && m.files.iter().any(|f| f.quant == m.default_quant))
+        );
+        assert!(
+            library
+                .catalog
+                .iter()
+                .find(|m| m.name == "Nemotron Streaming 3.5")
+                .unwrap()
+                .languages
+                .iter()
+                .any(|code| code == "hi")
+        );
+    }
 
     #[test]
     fn first_run_manifest_matches_the_catalog_and_default_settings() {

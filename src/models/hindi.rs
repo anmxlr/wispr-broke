@@ -8,6 +8,7 @@ pub struct Entry {
     id: String,
     name: String,
     description: String,
+    languages: Vec<String>,
     engine: String,
     repository: String,
     revision: String,
@@ -244,7 +245,7 @@ pub fn list(root: &Path) -> Result<Value> {
         .into_iter()
         .map(|m| {
             json!({
-                "id":m.id,"name":m.name,"description":m.description,"size":m.size(),
+                "id":m.id,"name":m.name,"languages":m.languages,"description":m.description,"size":m.size(),
                 "path":m.ready(root).then(||m.marker(root)),
             })
         })

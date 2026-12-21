@@ -143,7 +143,34 @@ fn prepare<'a>(
     Ok(cached.as_mut().expect("prepared speech engine"))
 }
 
+/// Match language families in preferences, retaining the model's own tag for inference.
+pub fn language_id(tag: &str) -> String {
+    let base = tag
+        .split(['-', '_'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match base.as_str() {
+        "no" => "nb".into(),
+        "tl" => "fil".into(),
+        "iw" => "he".into(),
+        "jw" => "jv".into(),
+        _ => base,
+    }
+}
+
+fn language_hint<'a>(preferred: &[String], supported: &'a [String]) -> Option<&'a str> {
+    let [language] = preferred else { return None };
+    let id = language_id(language);
+    supported
+        .iter()
+        .find(|tag| tag.eq_ignore_ascii_case(language))
+        .or_else(|| supported.iter().find(|tag| language_id(tag) == id))
+        .map(String::as_str)
+}
+
 pub struct Engine {
+    languages: Vec<String>,
     child: Child,
     #[cfg(windows)]
     _job: crate::child::Job,
@@ -245,6 +272,7 @@ impl Engine {
             _job: job,
             input,
             output,
+            languages: Vec::new(),
             batch_only: false,
             inference_timeout: 90,
             preferences: Default::default(),
@@ -273,6 +301,12 @@ impl Engine {
             if optional { 180 } else { 90 },
         )?;
         let capabilities = &loaded["Loaded"]["capabilities"];
+        self.languages = capabilities["languages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|code| code.as_str().map(str::to_owned))
+            .collect();
         self.batch_only = optional && capabilities["batch_only"].as_bool().unwrap_or(false);
         self.inference_timeout = if self.batch_only { 360 } else { 90 };
         loaded["Loaded"]["capabilities"]["supports_streaming"]
@@ -312,7 +346,7 @@ impl Engine {
 
     fn run_options(&self) -> Value {
         json!({
-            "language": if self.preferences.preferred_languages.len() == 1 { self.preferences.preferred_languages.first() } else { None },
+            "language": language_hint(&self.preferences.preferred_languages, &self.languages),
             "vocabulary": self.preferences.custom_words,
         })
     }
@@ -395,6 +429,23 @@ fn read_response(reader: &mut impl Read) -> Result<Value> {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn language_hints_use_supported_codes_only() {
+        let supported = ["hi-IN", "en-US", "no", "tl", "jw", "iw"].map(String::from);
+        for (pref, expected) in [
+            ("hi", "hi-IN"),
+            ("nb", "no"),
+            ("fil", "tl"),
+            ("jv", "jw"),
+            ("he", "iw"),
+        ] {
+            assert_eq!(language_hint(&[pref.into()], &supported), Some(expected));
+        }
+        assert_eq!(language_hint(&["fr".into()], &supported), None);
+        assert_eq!(language_hint(&["hi".into(), "en".into()], &supported), None);
+        assert_eq!(language_hint(&[], &supported), None);
+    }
 
     #[test]
     #[ignore = "Requires the locally configured speech model and bundled worker"]

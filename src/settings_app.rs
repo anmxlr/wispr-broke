@@ -165,6 +165,7 @@ fn kind(payload: &Value) -> Result<models::Kind> {
 
 fn snapshot(settings: &Settings) -> Value {
     json!({
+        "speechLanguages": models::speech_languages(),
         "preferences": settings.preferences, "speechModel": settings.speech_model,
         "enhancerModel": settings.enhancer_model, "llamaServer": settings.llama_server,
         "root": settings.root, "logs": crate::logging::directory(),

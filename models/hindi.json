@@ -42,6 +42,10 @@
         "size": 998,
         "sha256": "945e980986de2ca7768f3326bfdbb4fbea3406f972b8ae0be233089f2b253c11"
       }
+    ],
+    "languages": [
+      "hi",
+      "en"
     ]
   },
   {
@@ -107,6 +111,10 @@
         "size": 835550,
         "sha256": "8f680bba319e01a653d2e8a5dbc17a9157179e0576e6ce74ce0c06356c6e24f9"
       }
+    ],
+    "languages": [
+      "hi",
+      "en"
     ]
   },
   {
@@ -177,6 +185,10 @@
         "size": 1036558,
         "sha256": "e2aa043ef015641d363d8288e7c241c85e36a5c761fb303598e0710233344387"
       }
+    ],
+    "languages": [
+      "hi",
+      "en"
     ]
   },
   {
@@ -192,6 +204,10 @@
         "size": 29546527,
         "sha256": "076782372806bc2f6a74299d857fd37b22ec1609ddfbab5a02c2078d5493bd75"
       }
+    ],
+    "languages": [
+      "hi",
+      "en"
     ]
   },
   {
@@ -207,6 +223,10 @@
         "size": 20363295,
         "sha256": "9a7bdf9be822d66758a13ad0ec9ef90c6ec47a88a9be1aeb526ba9d3207eff6b"
       }
+    ],
+    "languages": [
+      "hi",
+      "en"
     ]
   },
   {
@@ -237,6 +257,22 @@
         "size": 135269,
         "sha256": "8119ff424215f42c11eaf4e745c12bbe3076d5a037593ab523c1f15ef32f5b2f"
       }
+    ],
+    "languages": [
+      "hi",
+      "kn",
+      "ml",
+      "te",
+      "en",
+      "gu",
+      "pa",
+      "or",
+      "bn",
+      "ta",
+      "as",
+      "sa",
+      "ne",
+      "mr"
     ]
   },
   {
@@ -257,6 +293,9 @@
         "size": 68875,
         "sha256": "d4130fcac3d8300b5c225070b01a23487087835465b6898ea5ebf7023e7e55b4"
       }
+    ],
+    "languages": [
+      "hi"
     ]
   }
 ]

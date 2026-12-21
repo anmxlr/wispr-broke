@@ -71,6 +71,11 @@ impl Settings {
                 } else {
                     serde_json::from_value(data)?
                 };
+                let mut seen = std::collections::HashSet::new();
+                preferences.preferred_languages.retain_mut(|tag| {
+                    *tag = crate::engine::language_id(tag);
+                    !tag.is_empty() && seen.insert(tag.clone())
+                });
                 if legacy {
                     preferences.migrate_selection_shortcut();
                 }
