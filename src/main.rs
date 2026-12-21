@@ -56,6 +56,7 @@ const INSERT_TIMER: usize = 3;
 const CANCEL_HOTKEY: i32 = 4;
 const RESTORE_TIMER: usize = 5;
 const SETTINGS_TIMER: usize = 6;
+const REGISTRATION_TIMER: usize = 7;
 pub(crate) const SETTINGS_CHANGED: u32 = WM_APP + 4;
 pub(crate) const SETTINGS_SHORTCUT_CAPTURE: u32 = WM_APP + 7;
 
@@ -303,12 +304,15 @@ impl App {
             settings_process: None,
             shortcut_capture: false,
         };
-        app.update_tray()?;
+        // Explorer may still be starting when Windows runs the login entry.
+        app.register_shortcuts(true);
+        if let Err(error) = app.update_tray() {
+            logging::error(&format!("Tray unavailable at startup, retrying: {error:#}"));
+        }
         if let Err(error) = integration::startup(app.settings.preferences.launch_on_startup) {
             logging::error(&format!("Migrate startup entry: {error:#}"));
         }
         app.warm_engines();
-        app.register_shortcuts(true);
         if open_settings || (!hidden && !app.settings.preferences.start_hidden) {
             app.open_settings();
         }
@@ -363,6 +367,17 @@ impl App {
                         message.lParam.0 != 0,
                     );
                 }
+                WM_TIMER if message.wParam.0 == REGISTRATION_TIMER => {
+                    if !app.shortcut_capture {
+                        app.register_missing_shortcuts();
+                    }
+                    let _ = app.update_tray();
+                    if app.shortcuts.iter().all(|registered| *registered)
+                        && (!app.settings.preferences.show_tray_icon || app.tray.is_some())
+                    {
+                        app.stop_timer(REGISTRATION_TIMER);
+                    }
+                }
                 WM_TIMER if message.wParam.0 == SETTINGS_TIMER => app.watch_settings(),
                 SESSION_EVENT => {}
                 _ => unsafe {
@@ -397,19 +412,15 @@ impl App {
         if self.shortcut_capture {
             return;
         }
+        self.register_missing_shortcuts();
         let mut conflicts = Vec::new();
         for mode in Mode::ALL {
-            let registered = &mut self.shortcuts[mode.index()];
-            if !*registered {
-                *registered = mode
-                    .register(self.window, &self.settings.preferences)
-                    .is_ok();
-            }
-            if !*registered {
+            if !self.shortcuts[mode.index()] {
                 conflicts.push(mode.shortcut(&self.settings.preferences).label());
             }
         }
         if !conflicts.is_empty() {
+            self.retry_registration();
             self.status(
                 "Shortcut unavailable",
                 &format!("{} in use by another app.", conflicts.join(" and ")),
@@ -424,6 +435,23 @@ impl App {
                     self.settings.preferences.selection_cleanup_shortcut.label()
                 ),
             );
+        }
+    }
+
+    fn retry_registration(&self) {
+        unsafe {
+            SetTimer(self.window, REGISTRATION_TIMER, 2000, None);
+        }
+    }
+
+    fn register_missing_shortcuts(&mut self) {
+        for mode in Mode::ALL {
+            let registered = &mut self.shortcuts[mode.index()];
+            if !*registered {
+                *registered = mode
+                    .register(self.window, &self.settings.preferences)
+                    .is_ok();
+            }
         }
     }
 
@@ -536,7 +564,10 @@ impl App {
     fn update_tray(&mut self) -> Result<()> {
         if self.settings.preferences.show_tray_icon {
             if self.tray.is_none() {
-                self.tray = Some(Tray::add(self.window, self.assets.icon.as_deref())?);
+                self.tray = Some(
+                    Tray::add(self.window, self.assets.icon.as_deref())
+                        .inspect_err(|_| self.retry_registration())?,
+                );
             }
         } else {
             self.tray = None;
