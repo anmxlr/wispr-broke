@@ -110,7 +110,6 @@ function CreatorLink({ onOpen }: { onOpen: () => void }) {
 function NotchArtwork() {
   return (
     <svg className="wave-print" viewBox="0 0 144 44" aria-hidden="true">
-      <rect width="144" height="44" rx="22" fill="black" />
       {[7, 11, 14, 10, 13, 8, 10, 7, 5].map((height, i) => (
         <rect
           key={i}
