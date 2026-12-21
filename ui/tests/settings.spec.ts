@@ -907,3 +907,47 @@ test("spoken languages autosave, filter by coverage and leave cleanup alone", as
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Add language" })).toBeHidden();
 });
+
+test("speech and cleanup models use full-width horizontal rows", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Models", exact: true }).click();
+  for (const tab of ["Transcriber", "Cleanup"]) {
+    await page.getByRole("tab", { name: tab, exact: true }).click();
+    const row = page
+      .getByRole("tabpanel", { name: tab })
+      .locator(".catalog-list .model-row")
+      .first();
+    await expect(row).toBeVisible();
+    for (const width of [800, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const layout = await row.evaluate((el) => {
+        const bounds = el.getBoundingClientRect();
+        const description = el
+          .querySelector(".model-description")!
+          .getBoundingClientRect();
+        const controls = [
+          ...el.querySelectorAll(
+            '[role="combobox"], .model-size, .catalog-action',
+          ),
+        ];
+        return {
+          fullWidth: bounds.width >= el.parentElement!.clientWidth - 16,
+          aligned:
+            controls.length === 3 &&
+            controls.every((control) => {
+              const rect = control.getBoundingClientRect();
+              return (
+                rect.left >= description.right &&
+                rect.right <= bounds.right &&
+                Math.abs(
+                  rect.top + rect.height / 2 - bounds.top - bounds.height / 2,
+                ) < 2
+              );
+            }),
+        };
+      });
+      expect(layout).toEqual({ fullWidth: true, aligned: true });
+    }
+  }
+});

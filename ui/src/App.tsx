@@ -43,7 +43,6 @@ import {
   RotateCcw,
   Trash2,
   Search,
-  Download,
   Check,
   LoaderCircle,
   ExternalLink,
@@ -1788,7 +1787,7 @@ function ModelSection({
               {languages && <span>({catalog.length})</span>}
             </div>
           )}
-          <div className="catalog-grid">
+          <div className="catalog-list">
             {catalog.map((item) => {
               const variant =
                 variants[item.index] ??
@@ -1801,22 +1800,6 @@ function ModelSection({
               const file = item.variants[variant];
               return (
                 <div className="model-row" key={item.index}>
-                  <button
-                    className="model-status downloadable"
-                    aria-label={
-                      file.path
-                        ? `Select ${item.model.name}`
-                        : `Download ${item.model.name}`
-                    }
-                    disabled={download}
-                    onClick={() =>
-                      file.path
-                        ? onSelect(file.path)
-                        : void start(item, variant)
-                    }
-                  >
-                    {file.path ? <Check size={16} /> : <Download size={16} />}
-                  </button>
                   <div className="model-description">
                     <div className="model-name">
                       <strong>{item.model.name}</strong>
@@ -1862,6 +1845,22 @@ function ModelSection({
                     }))}
                   />
                   <span className="model-size">{sizeLabel(file.size)}</span>
+                  <button
+                    className="catalog-action"
+                    aria-label={
+                      file.path
+                        ? `Select ${item.model.name}`
+                        : `Download ${item.model.name}`
+                    }
+                    disabled={download}
+                    onClick={() =>
+                      file.path
+                        ? onSelect(file.path)
+                        : void start(item, variant)
+                    }
+                  >
+                    {file.path ? "Select" : "Download"}
+                  </button>
                 </div>
               );
             })}
