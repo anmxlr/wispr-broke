@@ -5,8 +5,8 @@
 - [ ] Review the full-history Gitleaks result and dependency audit. Do not publish
       credentials in a remediation commit; rotate real leaked credentials first.
 - [ ] Confirm upstream notices, icon rights, bundled worker provenance, and both lockfiles.
-- [ ] Read `docs/LICENSING.md`. Do not bundle cleanup weights until their exact base
-      checkpoint, license, and distribution terms are confirmed.
+- [ ] Read `docs/LICENSING.md`. Check model attribution, base licenses and redistribution
+      terms for both pinned files before publishing.
 - [ ] Enable GitHub private vulnerability reporting when the public repository
       supports it, and verify the SECURITY.md reporting link.
 - [ ] Review contributor docs, screenshots and public metadata. Inspect author and
@@ -48,12 +48,12 @@ npm.cmd --prefix ui test
 powershell -ExecutionPolicy Bypass -File scripts/check-security.ps1
 powershell -ExecutionPolicy Bypass -File scripts/export-licenses.ps1
 powershell -ExecutionPolicy Bypass -File scripts/package-release.ps1 -SkipBuild
-powershell -ExecutionPolicy Bypass -File scripts/smoke-release.ps1 -ArchivePath dist/wispr-broke-0.1.0-windows-x64.zip
+powershell -ExecutionPolicy Bypass -File scripts/smoke-release.ps1 -ArchivePath dist/wispr-broke-0.1.3-windows-x64.zip
 ```
 
 The ZIP and its external checksum appear in `dist/`. An internal SHA256SUMS.txt
 covers the package files. The package uses an explicit file list and includes the
-app, worker, icon, notices, and dependency licenses. It excludes weights, personal
+app, worker, icon, notices, and dependency licenses. It excludes personal
 settings, recordings, signing credentials, and the source checkout.
 
 The automated smoke check extracts the ZIP into an isolated profile, verifies all
@@ -75,13 +75,12 @@ repository root with the .NET 10 SDK and NSIS 3.11 installed. Put
 ```powershell
 dotnet tool install wix --version 5.0.2 --tool-path .artifacts/wix --allow-roll-forward
 .artifacts/wix/wix.exe extension add WixToolset.UI.wixext/5.0.2
-powershell -ExecutionPolicy Bypass -File scripts/package-installers.ps1 -ArchivePath dist/wispr-broke-0.1.0-windows-x64.zip -Wix .artifacts/wix/wix.exe
+powershell -ExecutionPolicy Bypass -File scripts/package-installers.ps1 -ArchivePath dist/wispr-broke-0.1.3-windows-x64.zip -Wix .artifacts/wix/wix.exe
 ```
 
-Pass `-BundledModel` with the path to the Whisper Tiny GGUF pinned in
-`models/default.json` to include offline dictation in both installers.
-The installer verifies the size and checksum. All builds include cleanup
-support. Cleanup weights and llama-server are installed separately.
+The packaging script verifies Canary 180M Flash and Wispr Broke Cleanup 230M
+against their pinned sizes and SHA-256 hashes. The ZIP, EXE and MSI share
+the same model files. Install llama-server separately for cleanup.
 
 The script tests the portable package, builds a machine-wide MSI, compares
 the administrative extraction against the tested files and checks that the

@@ -24,7 +24,7 @@ requires no account, and works offline once the models and runtimes are installe
 
 | Platform | Download | What's included |
 | --- | --- | --- |
-| Windows 10/11 x64 | [Stable release](https://github.com/anmxlr/wispr-broke/releases/latest) | Dictation, live notch, history and optional local cleanup. The EXE and MSI bundle Whisper Tiny. The portable ZIP needs a separate model. |
+| Windows 10/11 x64 | [Stable release](https://github.com/anmxlr/wispr-broke/releases/latest) | Dictation, live notch, history and optional local cleanup. For v0.1.2 the installers bundle Whisper Tiny and the ZIP needs a model. |
 | macOS, Apple Silicon | [Preview ZIP](https://github.com/anmxlr/wispr-broke/releases/download/v0.1.2-alpha.1/wispr-broke-macos-arm64.zip) | Offline dictation with Whisper Tiny. The app is ad hoc signed and has no Apple notarization. |
 | Linux, Ubuntu 24.04 x64 | [Preview archive](https://github.com/anmxlr/wispr-broke/releases/download/v0.1.2-alpha.1/wispr-broke-linux-x64.tar.gz) | Offline dictation with Whisper Tiny. Use X11 for global shortcuts. |
 
@@ -119,7 +119,7 @@ powershell -ExecutionPolicy Bypass -File scripts/install-model.ps1
 ```
 
 The build installs locked frontend dependencies, embeds Settings, and verifies
-the locally built worker. Model setup downloads a pinned 44 MB Whisper Tiny GGUF and
+the locally built worker. Model setup downloads a pinned 218 MB Canary 180M Flash GGUF and
 verifies its size and SHA-256. Alternatively, select a speech model in Settings.
 Cargo reuses unchanged worker builds. Use `-RebuildWorker` to force a fresh copy.
 Close this checkout's running app before replacing its executables.
@@ -186,7 +186,7 @@ In **Models > Cleanup**, add a compatible local GGUF and select it. Choose
 `llama-server.exe` or put it on PATH. The selection saves automatically.
 The built-in catalog lists 230M, 350M, 1.2B and 2.6B models. Hosted downloads
 depend on publisher access. No app account or payment is required.
-Weights are external and have [separate licensing terms](docs/LICENSING.md).
+Weights have [separate licensing terms](docs/LICENSING.md).
 If cleanup fails, the original transcript remains available.
 
 Direct insertion leaves the clipboard untouched. Clipboard-based paste restores
@@ -250,4 +250,5 @@ using [SECURITY.md](SECURITY.md), without posting private recordings or credenti
 App source: [MIT](LICENSE). Preserve [upstream notices](THIRD_PARTY_NOTICES.md).
 Dependencies, models, and separately installed runtimes retain their own licenses.
 See [licensing and provenance](docs/LICENSING.md) for details. Model weights are
-not included in this repository or its portable packages.
+excluded from source control. New Windows packages include Canary 180M Flash
+and Wispr Broke Cleanup 230M. Cleanup requires llama-server.

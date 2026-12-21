@@ -30,13 +30,13 @@ cp native/target/release/wispr-broke engine/target/release/wispr-broke-stt-worke
 cp LICENSE THIRD_PARTY_NOTICES.md native/README.md "$resources/"
 mkdir -p "$resources/engine" "$resources/third-party"
 cp -R engine/licenses engine/LICENSE-HANDY "$resources/engine/"
-cp third-party/Whisper*.txt "$resources/third-party/"
+cp third-party/Whisper-Apache-2.0.txt third-party/LFM-Open-License.txt "$resources/third-party/"
 python3 - "$resources" <<'PY'
 import json, hashlib, pathlib, sys, subprocess
 m=json.load(open("models/default.json"))
 dest=pathlib.Path(sys.argv[1])/"model.gguf"
 subprocess.run(["curl","-fLsS","--retry","3",m["url"],"-o",dest],check=True)
-if hashlib.sha256(dest.read_bytes()).hexdigest()!=m["sha256"]:
+if dest.stat().st_size != m["size"] or hashlib.sha256(dest.read_bytes()).hexdigest()!=m["sha256"]:
     sys.exit("Unexpected speech model hash")
 PY
 if [[ $(uname) == Darwin ]]; then

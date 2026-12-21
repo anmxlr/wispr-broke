@@ -2,7 +2,6 @@ param(
     [Parameter(Mandatory)][string] $ArchivePath,
     [string] $Wix = 'wix',
     [string] $MakeNSIS = 'makensis',
-    [string] $BundledModel,
     [string] $OutputDir
 )
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -17,14 +16,6 @@ $exe = Join-Path $work "$name-setup.exe"
 $package = & (Join-Path $PSScriptRoot 'smoke-release.ps1') -ArchivePath $ArchivePath -PassThru |
     ForEach-Object { if ($_ -is [IO.DirectoryInfo]) { $_ } else { Write-Host $_ } }
 if (!$package -or $package.Name -ne $name) { throw 'Unexpected package directory' }
-if ($BundledModel) {
-    $manifest = Get-Content -Raw -LiteralPath (Join-Path $RepositoryRoot 'models/default.json') | ConvertFrom-Json
-    Assert-FileChecksum $BundledModel $manifest.sha256 $manifest.size
-    $dest = Join-Path $package.FullName ('models/' + $manifest.filename)
-    Copy-Item -LiteralPath $BundledModel -Destination $dest
-    Assert-FileChecksum $dest $manifest.sha256 $manifest.size
-    [IO.File]::AppendAllText((Join-Path $package.FullName 'SHA256SUMS.txt'), "$($manifest.sha256)  models/$($manifest.filename)`n")
-}
 Invoke-CheckedCommand 'node' @((Join-Path $PSScriptRoot 'installer.mjs'), $package.FullName, $work, $version)
 Invoke-CheckedCommand $Wix @('build', (Join-Path $work 'product.wxs'), '-arch', 'x64', '-ext', 'WixToolset.UI.wixext', '-pdbtype', 'none', '-o', $msi)
 # Administrative extraction exercises Windows Installer without registering the app.

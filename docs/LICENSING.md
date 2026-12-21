@@ -34,10 +34,11 @@ modified source as required by their license. See the
 
 ## Model weights
 
-No GGUF weights are committed or included in portable release archives. Downloads
-are separate and have their own licenses; a size/hash match verifies an artifact's
-identity, not permission to redistribute it. Catalog license labels are summaries,
-and the model publisher's actual terms take precedence.
+Source control excludes the weights. Windows releases bundle Canary 180M Flash
+and Wispr Broke Cleanup 230M. Dictation-only previews include Canary.
+See [model credits and terms](../THIRD_PARTY_NOTICES.md#bundled-models).
+Other models are separate downloads. Verify redistribution terms independently
+of the file checksums.
 
 The recommended 230M Q8_0 cleanup artifact is hosted at
 [its pinned external repository](https://huggingface.co/anmxlr/wisprbroke_lfm2.5-230m/tree/04237afb60eb935410dc9c1ab20f60e90fc5c155).
@@ -82,6 +83,6 @@ The card otherwise retains template placeholders, leaving training provenance an
 applicable derivative terms unverified. The catalog records that status rather
 than certifying the publisher's license label.
 
-The default Whisper artifact's pinned source is recorded in `models/default.json`.
+The default Canary artifact's pinned source is recorded in `models/default.json`.
 Refer to that publisher and the original model's terms before redistributing weights.
 The speech catalog contains models under several different licenses.

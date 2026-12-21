@@ -18,12 +18,20 @@ foreach ($line in Get-Content -LiteralPath (Join-Path $package 'SHA256SUMS.txt')
     Assert-FileChecksum $file $hash
     $verified[$file] = $true
 }
+$allowed = @{}
+foreach ($folder in @('models','cleanup-models')) {
+    $model = Get-PackageModel -Cleanup:($folder -eq 'cleanup-models')
+    $path = Join-Path $package "$folder/$($model.filename)"
+    Assert-FileChecksum $path $model.sha256 $model.size
+    $allowed[[IO.Path]::GetFullPath($path)] = $true
+}
 foreach ($file in Get-ChildItem -LiteralPath $package -File -Recurse) {
     if ($file.Name -eq 'SHA256SUMS.txt') { continue }
     if (-not $verified.ContainsKey($file.FullName)) { throw "Unlisted package file: $($file.Name)" }
+    if ($allowed.ContainsKey($file.FullName)) { continue }
     if ($file.Extension -in @('.gguf','.wav','.pcm','.log') -or $file.Name -like '.env*' -or $file.Name -in @('settings.json','history.json')) { throw 'Private data or weights found in package.' }
 }
-foreach ($required in @('LICENSE','third-party/Gabarito-OFL.txt','engine/LICENSE-HANDY',
+foreach ($required in @('LICENSE','third-party/LFM-Open-License.txt','third-party/Gabarito-OFL.txt','engine/LICENSE-HANDY',
     'dependency-licenses/inventory.json','wispr-broke.ico','wispr-broke-build.json',
     'ui/src/assets/brand/logo-dark.svg','ui/src/assets/brand/logo-light.svg')) {
     if (!(Test-Path -LiteralPath (Join-Path $package $required) -PathType Leaf)) {

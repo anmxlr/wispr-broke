@@ -5,10 +5,9 @@
 2. Use Windows 10/11 x64 with an AVX2-capable CPU and the Microsoft Edge WebView2
    Runtime. This release does not support ARM64 or CPUs without AVX2.
 3. Run `wispr-broke.exe --settings`, or open Settings from its tray icon.
-4. Choose or download a speech model in **Models → Transcriber**. Model weights
-   are not included in this archive.
-5. For cleanup, choose a compatible GGUF and a separately installed
-   `llama-server.exe` in **Models → Cleanup**. Review the model's own terms.
+4. Canary 180M Flash is ready for dictation. Choose alternatives in **Models**.
+5. Wispr Broke Cleanup 230M is included. For cleanup, install llama.cpp and
+   choose its `llama-server.exe` in **Models > Cleanup** if needed.
 6. Settings save automatically. Shortcuts work while Settings is open except
    while you record a new binding.
 

@@ -1,6 +1,6 @@
 # Wispr Broke desktop preview
 
-This experimental build shares the speech worker, Whisper Tiny model, streaming
+This experimental build shares the speech worker, Canary 180M Flash model, streaming
 preview logic and tap/hold behavior with Windows. It supports offline dictation
 in a small transcript window. The Windows notch, settings, cleanup, history,
 tray and model manager are not included in this preview.
@@ -31,5 +31,5 @@ From the repository root on macOS or Linux run:
     cargo build --manifest-path native/Cargo.toml --release --locked
     bash native/package.sh
 
-Packaging downloads Whisper Tiny from the pinned default manifest, checks its
+Packaging downloads Canary 180M Flash from the pinned default manifest, checks its
 digest and runs the packaged app with --smoke-test before creating the archive.

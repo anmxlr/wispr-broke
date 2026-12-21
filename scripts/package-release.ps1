@@ -9,7 +9,8 @@ $output = Join-Path $RepositoryRoot 'dist'
 $staging = Join-Path $RepositoryRoot ('.artifacts/package-' + [guid]::NewGuid().ToString('N'))
 $package = Join-Path $staging $name
 [void][IO.Directory]::CreateDirectory($package)
-Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'target/release/wispr-broke.exe') -Destination $package
+$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $RepositoryRoot 'target' }
+Copy-Item -LiteralPath (Join-Path $target 'release/wispr-broke.exe') -Destination $package
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'engine/bin/wispr-broke-stt-worker.exe') -Destination $package
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'icons/icon.ico') -Destination (Join-Path $package 'wispr-broke.ico')
 foreach ($file in @('LICENSE','THIRD_PARTY_NOTICES.md','README.md','CHANGELOG.md','CONTRIBUTING.md','CODE_OF_CONDUCT.md','SECURITY.md')) {
@@ -45,6 +46,13 @@ foreach ($relative in @('inventory.json','MPL-SOURCES.txt','README.txt') + @($in
     $destination = Join-Path $notices $relative
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
     Copy-Item -LiteralPath (Join-Path $dependencyLicenses $relative) -Destination $destination
+}
+# Share only verified catalog files between builds, never a user's model directory.
+foreach ($folder in @('models','cleanup-models')) {
+    $cache = Join-Path $RepositoryRoot '.artifacts/bundle'
+    $modelPath = & (Join-Path $PSScriptRoot 'install-model.ps1') -DestinationDirectory $cache -Cleanup:($folder -eq 'cleanup-models')
+    $destination = [IO.Directory]::CreateDirectory((Join-Path $package $folder))
+    Copy-Item -LiteralPath $modelPath -Destination $destination.FullName
 }
 $checksums = Get-ChildItem -LiteralPath $package -File -Recurse | Sort-Object FullName | ForEach-Object {
     '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.FullName.Substring($package.Length + 1).Replace('\','/')
