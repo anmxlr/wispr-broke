@@ -55,9 +55,22 @@ const MUTED: COLORREF = COLORREF(0xa3a3a3);
 static SURFACE: Mutex<Option<Surface>> = Mutex::new(None);
 thread_local! {
     // GDI objects stay on the drawing thread and are reused between animation frames.
+    static TRANSPARENCY: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
     static CANVAS: RefCell<Option<Canvas>> = const { RefCell::new(None) };
 }
 static BOTTOM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_transparency(percent: u8) {
+    if TRANSPARENCY.replace(percent) != percent {
+        let mut surface = SURFACE.lock().expect("notch state");
+        if let Some(frame) = surface.as_mut() {
+            frame.dirty = true;
+            if let Some(clock) = FRAME_CLOCK.get() {
+                clock.set_active(true);
+            }
+        }
+    }
+}
 
 pub fn set_position(position: crate::preferences::OverlayPosition) {
     BOTTOM.store(

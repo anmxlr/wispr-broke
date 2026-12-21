@@ -576,6 +576,7 @@ impl App {
     }
 
     fn warm_engines(&self) {
+        notch::set_transparency(self.settings.preferences.notch_transparency);
         notch::set_position(self.settings.preferences.overlay_position);
         self.speech
             .set_idle_minutes(self.settings.preferences.unload_minutes);

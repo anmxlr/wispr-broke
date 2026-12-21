@@ -133,7 +133,11 @@ impl Canvas {
             self.error = Some(error);
         }
         self.ensure_drawing();
+        // Only the pill fades. Restore the shared brush before drawing text or bars.
+        let opacity = 1.0 - f32::from(super::TRANSPARENCY.get()) / 100.0;
+        unsafe { self.ink.SetOpacity(opacity) };
         self.rounded(bounds, bounds[3] * 0.5, 0, scale);
+        unsafe { self.ink.SetOpacity(1.0) };
     }
 
     pub(super) fn rounded(
@@ -553,6 +557,20 @@ impl Drop for BitmapSurface {
 mod tests {
     use super::*;
     use windows::core::Interface;
+    #[test]
+    fn transparency_only_affects_the_pill() {
+        let mut canvas = Canvas::new(SIZE { cx: 100, cy: 40 }).unwrap();
+        for (percent, alpha) in [(0, 255), (50, 128), (100, 0)] {
+            super::super::TRANSPARENCY.set(percent);
+            canvas.begin_frame(1.0);
+            canvas.rounded([46.0, 12.0, 8.0, 16.0], 4.0, 255, 1.0);
+            canvas.finish().unwrap();
+            let pixels = canvas.pixels();
+            assert!((pixels[2025] >> 24).abs_diff(alpha) <= 1);
+            assert_eq!(pixels[2050], 0xffffffff);
+        }
+        super::super::TRANSPARENCY.set(0);
+    }
     #[test]
     fn status_labels_remain_single_line_with_multiline_errors() {
         let mut canvas = Canvas::new(SIZE { cx: 600, cy: 44 }).unwrap();

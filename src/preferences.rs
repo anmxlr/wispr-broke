@@ -182,6 +182,7 @@ pub struct Preferences {
     pub launch_on_startup: bool,
     pub show_tray_icon: bool,
     pub overlay: OverlayMode,
+    pub notch_transparency: u8,
     pub overlay_position: OverlayPosition,
     pub unload_minutes: u32,
     pub paste_method: PasteMethod,
@@ -215,6 +216,7 @@ impl Default for Preferences {
             launch_on_startup: false,
             show_tray_icon: true,
             overlay: OverlayMode::Live,
+            notch_transparency: 0,
             overlay_position: OverlayPosition::Top,
             unload_minutes: 0,
             paste_method: PasteMethod::Direct,
@@ -278,6 +280,10 @@ impl Preferences {
                 "Choose different shortcuts for dictation, cleanup, selection cleanup, and cancel."
             );
         }
+        ensure!(
+            self.notch_transparency <= 100,
+            "Notch transparency must be between 0 and 100."
+        );
         ensure!(self.volume <= 100, "Volume must be between 0 and 100.");
         ensure!(
             self.history_limit <= 1000,
