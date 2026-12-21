@@ -260,7 +260,7 @@ impl Engine {
         let response = self.request(json!({"Run": {"options": self.run_options()}}), pcm, 90)?;
         let text = response["Transcript"]["text"]
             .as_str()
-            .context("Unexpected Whisper transcript response.")?;
+            .context("Unexpected speech transcript response.")?;
         Ok(text.trim().to_owned())
     }
 

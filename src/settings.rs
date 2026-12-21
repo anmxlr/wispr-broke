@@ -5,14 +5,19 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) const DEFAULT_MODEL: &str = "whisper-tiny-Q5_K_M.gguf";
+use crate::models::Kind;
 
-pub fn bundled_speech_model() -> Option<PathBuf> {
-    let path = env::current_exe()
-        .ok()?
-        .parent()?
-        .join("models")
-        .join(DEFAULT_MODEL);
+pub(crate) const DEFAULT_MODEL: &str = "canary-180m-flash-Q8_0.gguf";
+pub(crate) const DEFAULT_CLEANUP: &str = "wispr-broke-lfm2.5-230m-q8_0.gguf";
+
+pub fn bundled_model(kind: Kind) -> Option<PathBuf> {
+    let filename = match kind {
+        Kind::Speech => DEFAULT_MODEL,
+        Kind::Cleanup => DEFAULT_CLEANUP,
+    };
+    let path = kind
+        .folder(env::current_exe().ok()?.parent()?)
+        .join(filename);
     path.is_file().then_some(path)
 }
 
@@ -45,13 +50,17 @@ impl Settings {
         let speech_model = path("speechModel")
             .filter(|file| file.is_file())
             .or_else(|| local.is_file().then(|| local.clone()))
-            .or_else(bundled_speech_model)
+            .or_else(|| bundled_model(Kind::Speech))
             .or_else(|| path("speechModel"))
             .unwrap_or(local);
         Ok(Self {
             root,
             speech_model,
-            enhancer_model: path("enhancerModel").unwrap_or_default(),
+            enhancer_model: path("enhancerModel")
+                .filter(|file| file.is_file())
+                .or_else(|| bundled_model(Kind::Cleanup))
+                .or_else(|| path("enhancerModel"))
+                .unwrap_or_default(),
             llama_server: path("llamaServer")
                 .or_else(find_llama_server)
                 .unwrap_or_default(),

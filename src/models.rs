@@ -198,9 +198,7 @@ impl Library {
         models.sort_by_key(|model| (!model.recommended, model.name.to_lowercase()));
         let directory = kind.folder(root);
         let mut directories = vec![directory.clone()];
-        if kind == Kind::Speech
-            && let Some(bundled) = crate::settings::bundled_speech_model()
-        {
+        if let Some(bundled) = crate::settings::bundled_model(kind) {
             directories.push(bundled.parent().unwrap().to_owned());
         }
         let legacy_desktop = env::var_os("APPDATA")
@@ -531,6 +529,15 @@ mod tests {
         assert_eq!(manifest["size"], file.size);
         assert_eq!(manifest["sha256"], file.sha256);
         assert_eq!(manifest["url"], model.url(file));
+
+        let cleanup = Library::open(Kind::Cleanup, &env::temp_dir(), Path::new("")).unwrap();
+        assert!(cleanup.catalog.iter().any(|model| {
+            model.repository == "anmxlr/wisprbroke_lfm2.5-230m"
+                && model
+                    .files
+                    .iter()
+                    .any(|file| file.filename == crate::settings::DEFAULT_CLEANUP)
+        }));
     }
 
     #[test]

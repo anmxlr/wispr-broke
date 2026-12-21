@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "id": "whisper-tiny",
-  "name": "Whisper Tiny Q5_K_M",
-  "repository": "handy-computer/whisper-tiny-gguf",
-  "revision": "6687f30c99641ee265df421e582354adbc8848fc",
-  "filename": "whisper-tiny-Q5_K_M.gguf",
-  "size": 44211616,
-  "sha256": "72cfa8ee436a635a5b6fb373cc056a828b9efe96d32d6eb8769ed3cc5b429719",
-  "url": "https://huggingface.co/handy-computer/whisper-tiny-gguf/resolve/6687f30c99641ee265df421e582354adbc8848fc/whisper-tiny-Q5_K_M.gguf",
-  "modelCard": "https://huggingface.co/handy-computer/whisper-tiny-gguf/tree/6687f30c99641ee265df421e582354adbc8848fc"
+  "id": "canary-180m-flash",
+  "name": "Canary 180M Flash Q8_0",
+  "repository": "handy-computer/canary-180m-flash-gguf",
+  "revision": "46b86384d1db59108d6e060a0fc00924cb58499f",
+  "filename": "canary-180m-flash-Q8_0.gguf",
+  "size": 218447648,
+  "sha256": "f942ab746040b531a29ab78ca3afc8dc9564efd8e4c942b5541e53644be9c408",
+  "url": "https://huggingface.co/handy-computer/canary-180m-flash-gguf/resolve/46b86384d1db59108d6e060a0fc00924cb58499f/canary-180m-flash-Q8_0.gguf",
+  "modelCard": "https://huggingface.co/handy-computer/canary-180m-flash-gguf/tree/46b86384d1db59108d6e060a0fc00924cb58499f"
 }

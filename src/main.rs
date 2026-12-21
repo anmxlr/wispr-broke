@@ -606,10 +606,7 @@ impl App {
         }
         let model = self.settings.speech_path();
         if mode != Mode::Selection && !model.is_file() {
-            self.status(
-                "Speech model needed",
-                "Install Whisper or choose a model in Settings.",
-            );
+            self.status("Speech model needed", "Choose a speech model in Settings.");
             return;
         }
         self.stop_timer(STATUS_TIMER);
