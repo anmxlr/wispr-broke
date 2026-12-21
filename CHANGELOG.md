@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 (unreleased)
+
+- Bundle Canary 180M Flash and Wispr Broke Cleanup 230M in Windows downloads.
+- Use Canary 180M Flash for the macOS and Linux dictation previews.
+- Reduce the notch size and add adjustable transparency.
+
 ## 0.1.2 (2026-12-21)
 
 - Register Windows shortcuts before the tray starts and retry conflicts automatically.
