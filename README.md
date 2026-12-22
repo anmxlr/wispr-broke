@@ -37,10 +37,11 @@ for permissions, dependencies and shortcuts. The remaining instructions cover Wi
 ## Updating on Windows
 
 Open **Settings > About > Software updates** and choose **Check for updates**.
-When a newer stable version is available, choose **Download update**. After
-verification, choose **Quit and install** and follow Windows Installer. Reopen
-Wispr Broke from Start. Portable and source builds remain separate from the
-installed copy. Older builds without this option need a one-time manual upgrade
+Choose **Download and install** to verify the update, apply it without a setup
+wizard and reopen Settings. Windows may request administrator approval. If a
+system restart is required, the app tells you and never forces a reboot.
+Portable and source copies stay separate from the installed app.
+Older builds without this option need a one-time manual upgrade
 from [GitHub Releases](https://github.com/anmxlr/wispr-broke/releases/latest).
 
 ## On-device cleanup

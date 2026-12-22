@@ -57,7 +57,7 @@ export function useUpdates(flush: () => Promise<boolean>) {
     setPhase("downloading");
     try {
       await api("update_download");
-      setPhase("ready");
+      await install();
     } catch (e) {
       setPhase("available");
       setError(String(e));
@@ -88,11 +88,14 @@ export function useUpdates(flush: () => Promise<boolean>) {
         {phase === "current" && "Wispr Broke is up to date."}
         {release && (
           <strong>
-            Wispr Broke v{release.version} · {sizeLabel(release.size)}
+            Wispr Broke v{release.version} &middot; {sizeLabel(release.size)}
           </strong>
         )}
         {phase === "available" && (
-          <p>Windows x64 installer. You choose when to install.</p>
+          <p>
+            Wispr Broke will restart after installation. Windows may ask for
+            administrator approval. Portable copies stay separate.
+          </p>
         )}
         {phase === "downloading" && (
           <>
@@ -107,16 +110,12 @@ export function useUpdates(flush: () => Promise<boolean>) {
           </>
         )}
         {phase === "ready" && (
-          <p>
-            Download verified. Wispr Broke will close and Windows Installer will
-            open. Reopen the app from Start after setup. Portable and source
-            copies stay separate.
-          </p>
+          <p>Update downloaded. Retry when you are ready to restart.</p>
         )}
         {phase === "installing" && (
-          <p>Verifying and opening Windows Installer...</p>
+          <p>Preparing to install and restart Wispr Broke...</p>
         )}
-        {phase === "launched" && <p>Finish setup in Windows Installer.</p>}
+        {phase === "launched" && <p>Restarting Wispr Broke...</p>}
       </div>
       {error && <p role="alert">{error}</p>}
       <div className="update-actions">
@@ -126,7 +125,7 @@ export function useUpdates(flush: () => Promise<boolean>) {
         )}
         {phase === "available" && (
           <button className="primary" onClick={download}>
-            Download update
+            Download and install
           </button>
         )}
         {phase === "downloading" && (
@@ -146,7 +145,7 @@ export function useUpdates(flush: () => Promise<boolean>) {
         {phase === "ready" && (
           <>
             <button className="primary" onClick={install}>
-              Quit and install
+              Retry installation
             </button>
             <button
               onClick={() => {

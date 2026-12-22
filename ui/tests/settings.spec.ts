@@ -954,7 +954,7 @@ test("speech and cleanup models use full-width horizontal rows", async ({
   }
 });
 
-test("updates are opt-in and require a separate installation click", async ({
+test("updates are opt-in and install automatically after download", async ({
   page,
 }) => {
   await page.evaluate(() => {
@@ -988,16 +988,37 @@ test("updates are opt-in and require a separate installation click", async ({
   await expect(page.getByText("Wispr Broke is up to date.")).toBeVisible();
   await button("Check for updates").click();
   await expect(page.getByText(/Wispr Broke v0.10.0/)).toBeVisible();
-  await button("Download update").click();
-  await expect(button("Quit and install")).toBeVisible();
-  await button("General").click();
-  await button("About").click();
-  await expect(page.locator("body")).not.toHaveAttribute(
-    "data-installed",
-    "true",
-  );
-  await button("Quit and install").click();
+  await button("Download and install").click();
   await expect(page.locator("body")).toHaveAttribute("data-installed", "true");
+});
+
+test("a busy app retries installation without repeating a download", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const original = window.__WISPR_BROKE_TEST_API__!;
+    let attempts = 0;
+    window.__WISPR_BROKE_TEST_API__ = async (action, data) => {
+      if (action === "update_check") return { version: "1.0.0", size: 20 };
+      if (action === "update_download") {
+        if (document.body.dataset.downloaded) throw Error("Repeated download");
+        document.body.dataset.downloaded = "yes";
+        return null;
+      }
+      if (action === "update_install") {
+        if (++attempts === 1) throw Error("Dictation in progress");
+        document.body.dataset.installed = "yes";
+        return null;
+      }
+      return original(action, data);
+    };
+  });
+  await page.getByRole("button", { name: "About" }).click();
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await page.getByRole("button", { name: "Download and install" }).click();
+  await expect(page.getByText(/Dictation in progress/)).toBeVisible();
+  await page.getByRole("button", { name: "Retry installation" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-installed", "yes");
 });
 
 test("an update can be cancelled before installation", async ({ page }) => {
@@ -1021,12 +1042,12 @@ test("an update can be cancelled before installation", async ({ page }) => {
   });
   await page.getByRole("button", { name: "About" }).click();
   await page.getByRole("button", { name: "Check for updates" }).click();
-  await page.getByRole("button", { name: "Download update" }).click();
+  await page.getByRole("button", { name: "Download and install" }).click();
   await expect(page.getByRole("progressbar")).toHaveAttribute("value", "23");
   await page.getByRole("button", { name: "Cancel download" }).click();
   await expect(page.getByText("Download cancelled.")).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Quit and install" }),
+    page.getByRole("button", { name: "Retry installation" }),
   ).toBeHidden();
 });
 
