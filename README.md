@@ -25,13 +25,13 @@ requires no account, and works offline once the models and runtimes are installe
 | Platform | Download | What's included |
 | --- | --- | --- |
 | Windows 10/11 x64 | [Stable release](https://github.com/anmxlr/wispr-broke/releases/latest) | Dictation, live notch, history and optional local cleanup. The EXE, MSI and ZIP include Canary 180M Flash and Wispr Broke 230M. Cleanup requires llama-server. |
-| macOS, Apple Silicon | [Preview ZIP](https://github.com/anmxlr/wispr-broke/releases/download/v0.1.4-alpha.1/wispr-broke-macos-arm64.zip) | Offline dictation with Canary 180M Flash. The app is ad hoc signed and has no Apple notarization. |
-| Linux, Ubuntu 24.04 x64 | [Preview archive](https://github.com/anmxlr/wispr-broke/releases/download/v0.1.4-alpha.1/wispr-broke-linux-x64.tar.gz) | Offline dictation with Canary 180M Flash. Use X11 for global shortcuts. |
+| macOS, Apple Silicon | [Mac ZIP](https://github.com/anmxlr/wispr-broke/releases/download/desktop-v0.1.5/wispr-broke-macos-arm64.zip) | Offline dictation and 230M cleanup in a transcript window. The app is ad hoc signed and has no Apple notarization. |
+| Linux, Ubuntu 24.04 x64 | [Linux archive](https://github.com/anmxlr/wispr-broke/releases/download/desktop-v0.1.5/wispr-broke-linux-x64.tar.gz) | Offline dictation and 230M cleanup in a transcript window. Use X11 for global shortcuts. |
 
 **Snippets** are included in Windows v0.1.1 and later.
 
 The Windows release is unsigned. Compare each file with its SHA-256 sidecar
-before installing. For macOS and Linux, see the [preview setup guide](native/README.md)
+before installing. For macOS and Linux, see the [desktop setup guide](native/README.md)
 for permissions, dependencies and shortcuts. The remaining instructions cover Windows.
 
 ## Updating on Windows

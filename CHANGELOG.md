@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.1.5 (2026-12-22)
+## 0.1.5 for macOS and Linux (2026-12-22)
+
+- Bundle Canary 180M Flash, Wispr Broke 230M and both offline CPU engines.
+- Clean dictation automatically or clean a draft in the transcript window and undo the result.
+- Test the packaged apps with synthetic speech and local cleanup on Apple Silicon and Ubuntu x64.
+
+## 0.1.5 for Windows (2026-12-22)
 
 - Download verified CPU and Vulkan GPU builds of llama.cpp from Models > Cleanup.
 - Choose Automatic, CPU or GPU independently of installed downloads.
