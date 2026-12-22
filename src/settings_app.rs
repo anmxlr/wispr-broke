@@ -169,6 +169,10 @@ fn kind(payload: &Value) -> Result<models::Kind> {
 fn snapshot(settings: &Settings) -> Value {
     json!({
         "speechLanguages": models::speech_languages(),
+        "engines": {
+            "cpu": models::runtime::installed(&settings.root,"cpu"),
+            "gpu": models::runtime::installed(&settings.root,"gpu"),
+        },
         "preferences": settings.preferences, "speechModel": settings.speech_model,
         "enhancerModel": settings.enhancer_model, "llamaServer": settings.llama_server,
         "root": settings.root, "logs": crate::logging::directory(),
@@ -184,6 +188,10 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
         .clone();
     match action {
         "load" => Ok(snapshot(&settings)),
+        "install_engine" => Ok(json!(models::runtime::install(
+            &settings.root,
+            payload["backend"].as_str().context("Choose CPU or GPU.")?
+        )?)),
         "update_check" => backend.updater.check(),
         "update_download" => backend.updater.download(&settings.root),
         "update_progress" => Ok(backend.updater.progress()),

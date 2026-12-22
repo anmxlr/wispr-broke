@@ -1,4 +1,5 @@
 pub mod hindi;
+pub mod runtime;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -402,7 +403,7 @@ impl Download {
         ));
         let part = staging.clone();
         Self::spawn(staging, file.size, move |cancel| {
-            let result = fetch(&url, &part, &destination, &file, cancel);
+            let result = fetch(&url, &part, &destination, file.size, &file.sha256, cancel);
             if result.is_err() {
                 let _ = fs::remove_file(&part);
             }
@@ -468,7 +469,8 @@ fn fetch(
     url: &str,
     staging: &Path,
     destination: &Path,
-    file: &Variant,
+    size: u64,
+    sha256: &str,
     cancel: &AtomicBool,
 ) -> Result<()> {
     let curl =
@@ -496,7 +498,7 @@ fn fetch(
             "1024",
             "--max-filesize",
         ])
-        .arg(file.size.to_string())
+        .arg(size.to_string())
         .arg("--output")
         .arg(staging)
         .arg(url)
@@ -523,15 +525,15 @@ fn fetch(
         thread::sleep(Duration::from_millis(100));
     }
     ensure!(
-        fs::metadata(staging)?.len() == file.size,
-        "Downloaded model has the wrong size."
+        fs::metadata(staging)?.len() == size,
+        "Downloaded file has the wrong size."
     );
     ensure!(
-        file_sha256(staging, cancel)?.eq_ignore_ascii_case(&file.sha256),
-        "Model checksum did not match."
+        file_sha256(staging, cancel)?.eq_ignore_ascii_case(sha256),
+        "File checksum did not match."
     );
     ensure!(!cancel.load(Ordering::Relaxed), "Download canceled.");
-    fs::rename(staging, destination).context("Could not install the verified model.")?;
+    fs::rename(staging, destination).context("Could not install the verified file.")?;
     Ok(())
 }
 

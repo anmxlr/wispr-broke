@@ -157,7 +157,8 @@ impl Entry {
                 "https://huggingface.co/Cactus-Compute/needle3/resolve/3391a1007e7db31d2fe5c69c734bbe93a9c1ce79/python/cactus_needle-3.3.2-py3-none-win_amd64.whl",
                 &runtime.join("needle.part"),
                 &archive,
-                &wheel,
+                wheel.size,
+                &wheel.sha256,
                 cancel,
             )?;
             let extract = "import sys,zipfile,sysconfig;zipfile.ZipFile(sys.argv[1]).extract('needle/libneedle3.dll',sysconfig.get_path('purelib'))";
@@ -191,7 +192,7 @@ impl Entry {
                 );
                 let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
                 let part = dir.join(format!("{}-{nonce}.part", std::process::id()));
-                if let Err(error) = fetch(&url, &part, &dest, file, cancel) {
+                if let Err(error) = fetch(&url, &part, &dest, file.size, &file.sha256, cancel) {
                     let _ = fs::remove_file(&part);
                     return Err(error.context(format!("Could not download {}", file.filename)));
                 }

@@ -53,6 +53,8 @@ impl Settings {
             .or_else(|| bundled_model(Kind::Speech))
             .or_else(|| path("speechModel"))
             .unwrap_or(local);
+        let managed = crate::models::runtime::installed(&root, "cpu")
+            .or_else(|| crate::models::runtime::installed(&root, "gpu"));
         Ok(Self {
             root,
             speech_model,
@@ -62,7 +64,9 @@ impl Settings {
                 .or_else(|| path("enhancerModel"))
                 .unwrap_or_default(),
             llama_server: path("llamaServer")
+                .filter(|path| path.is_file())
                 .or_else(find_llama_server)
+                .or(managed)
                 .unwrap_or_default(),
             preferences: {
                 let legacy = data.get("selectionCleanupShortcut").is_none();
