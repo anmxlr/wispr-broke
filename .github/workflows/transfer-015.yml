@@ -1,0 +1,41 @@
+name: Transfer verified 0.1.5 packages
+on:
+  push:
+    branches: [verify-desktop-formats]
+    paths: [.github/workflows/transfer-015.yml]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  transfer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: anmxlr/wispr-broke
+        run: |
+          set -euo pipefail
+          gh run download 51122446760 -n packages-macos-15
+          gh run download 51122446760 -n packages-macos-15-intel
+          gh run download 51121896989 -n packages-ubuntu-24.04
+          gh run download 51121896989 -n packages-ubuntu-24.04-arm
+          cat > SHA256SUMS-installers <<'SUMS'
+          d53b426f001cf766bd74379488a8e9c5e1dac111670d85720fdbd8724a450e2c  wispr-broke-macos-arm64.dmg
+          34813b9d72ea574a76d6c8d430c4e49f1379be0f214ebda4d56815b2da67dd7f  wispr-broke-macos-x64.dmg
+          5a005c1000e5ed49d4cf982e91c83f0d94e5854d4ec439cb277b939e9cb103a2  wispr-broke-linux-x64.AppImage
+          de241ebcb6d42700a0064bcaa170f435c7c0e1f673925c60e9f483afb6d2955f  wispr-broke-linux-x64.deb
+          55039d8778ca80ff741fc725c5a9abc3ee3a17ecf7e5b7484c0a6a491e5e4549  wispr-broke-linux-x64.rpm
+          784ab4bd2a58b2e25798f5c53f767d567450eb8dffeb9b313db0a40346283acb  wispr-broke-linux-arm64.AppImage
+          13ccb6fdce098e515b5b3997192ace90bbf73acb6b1d72edb686bac28051b17e  wispr-broke-linux-arm64.deb
+          b91a71c6a4317e7e0d1af88a34f3a4f77608c8046f63c6b012f70bcff4a7aef1  wispr-broke-linux-arm64.rpm
+          SUMS
+          sha256sum -c SHA256SUMS-installers
+          for name in $(awk '{print $2}' SHA256SUMS-installers) SHA256SUMS-installers; do
+            sha=$(sha256sum "$name" | cut -d' ' -f1)
+            for try in 1 2 3; do
+              if gh release view desktop-v0.1.5 --json assets | jq -e --arg n "$name" '.assets[]|select(.name==$n)' >/dev/null; then break; fi
+              gh release upload desktop-v0.1.5 "$name" || sleep 5
+            done
+            gh release view desktop-v0.1.5 --json assets | jq -e --arg n "$name" --arg d "sha256:$sha" '.assets[]|select(.name==$n and .digest==$d)'
+          done
