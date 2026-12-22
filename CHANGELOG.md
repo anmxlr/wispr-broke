@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5 (2026-12-22)
+
+- Download verified CPU and Vulkan GPU builds of llama.cpp from Models > Cleanup.
+- Choose Automatic, CPU or GPU independently of installed downloads.
+- Retry on CPU when GPU startup or generation fails in Automatic mode.
+- Show a setup prompt in Settings and the notch when the cleanup engine is missing.
+
 ## 0.1.4 (2026-12-22)
 
 - Retry rejected cleanup in smaller passages and recover broken worker connections.
