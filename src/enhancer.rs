@@ -6,6 +6,7 @@ use std::{
     os::windows::process::CommandExt,
     path::PathBuf,
     process::{Child, Command, Stdio},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
@@ -130,6 +131,15 @@ struct Ready {
 
 impl Ready {
     fn run(&mut self, raw: &str, mut preview: impl FnMut(&str)) -> Result<String> {
+        self.generate(raw, &mut preview, || false)
+    }
+
+    fn generate(
+        &mut self,
+        raw: &str,
+        mut preview: impl FnMut(&str),
+        mut cancelled: impl FnMut() -> bool,
+    ) -> Result<String> {
         let body = serde_json::to_vec(&json!({
             "prompt": self.prompt_format.format(raw),
             "stream": true,
@@ -149,6 +159,7 @@ impl Ready {
             &body,
             45_000,
             |chunk| {
+                ensure!(!cancelled(), "Preview changed.");
                 stream.feed(chunk, &mut |text| {
                     if last_preview.is_none_or(|at| at.elapsed() >= Duration::from_millis(33)) {
                         let text = clean_reply(text);
@@ -167,6 +178,90 @@ impl Ready {
         let cleaned = stream.finish(raw)?;
         preview(&cleaned);
         Ok(cleaned)
+    }
+}
+
+// One tentative rewrite per recording. Dropping the sender invalidates a
+// superseded draft, including a request already streaming from llama-server.
+type PreviewCallback = Box<dyn FnMut(&str) + Send>;
+struct Draft {
+    raw: String,
+    confirm: mpsc::Sender<PreviewCallback>,
+    result: mpsc::Receiver<Result<String>>,
+}
+
+#[derive(Clone, Default)]
+pub struct Lookahead(std::sync::Arc<std::sync::Mutex<Option<Draft>>>);
+
+impl Lookahead {
+    pub fn update(&self, service: &Service, config: &Enhancer, raw: String) {
+        let Ok(mut slot) = self.0.lock() else { return };
+        if slot.as_ref().is_some_and(|draft| draft.raw == raw) {
+            return;
+        }
+        *slot = None;
+        // Bound speculative work on long recordings.
+        if raw.trim().is_empty() || raw.len() > 512 {
+            return;
+        }
+        let (confirm, gate) = mpsc::channel::<PreviewCallback>();
+        let (output, result) = mpsc::channel();
+        let config = config.clone();
+        let input = raw.clone();
+        let task = move |cached: &mut Option<(Enhancer, Ready)>| {
+            let Some((loaded, ready)) = cached else {
+                return;
+            };
+            if loaded != &config {
+                return;
+            }
+            // Confirmation skips the debounce. No draft can publish text until
+            // recognition has finalized and the expanded input matches exactly.
+            let confirmed = match gate.recv_timeout(Duration::from_millis(300)) {
+                Ok(callback) => Some(callback),
+                Err(mpsc::RecvTimeoutError::Timeout) => None,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            };
+            let callback = std::cell::RefCell::new(confirmed);
+            let res = ready.generate(
+                &input,
+                |text| {
+                    if let Some(preview) = callback.borrow_mut().as_mut() {
+                        preview(text);
+                    }
+                },
+                || {
+                    if callback.borrow().is_some() {
+                        return false;
+                    }
+                    match gate.try_recv() {
+                        Ok(preview) => {
+                            *callback.borrow_mut() = Some(preview);
+                            false
+                        }
+                        Err(mpsc::TryRecvError::Empty) => false,
+                        Err(mpsc::TryRecvError::Disconnected) => true,
+                    }
+                },
+            );
+            let _ = output.send(res);
+        };
+        if service.tasks.send(Box::new(task)).is_ok() {
+            *slot = Some(Draft {
+                raw,
+                confirm,
+                result,
+            });
+        }
+    }
+
+    pub fn finish(&self, raw: &str, preview: impl FnMut(&str) + Send + 'static) -> Option<String> {
+        let draft = self.0.lock().ok()?.take()?;
+        if draft.raw != raw {
+            return None;
+        }
+        let _ = draft.confirm.send(Box::new(preview));
+        draft.result.recv().ok()?.ok()
     }
 }
 
@@ -443,6 +538,70 @@ fn request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speculative_cleanup_only_accepts_an_exact_match_once() {
+        for input in ["hello", "Hello", "hello!", "hello ", ""] {
+            let lookahead = Lookahead::default();
+            let (confirm, gate) = mpsc::channel();
+            let (output, result) = mpsc::channel();
+            *lookahead.0.lock().unwrap() = Some(Draft {
+                raw: "hello".into(),
+                confirm,
+                result,
+            });
+            output.send(Ok("Hello!".into())).unwrap();
+            let matched = input == "hello";
+            assert_eq!(
+                lookahead.finish(input, |_| {}),
+                matched.then(|| "Hello!".into())
+            );
+            assert_eq!(gate.try_recv().is_ok(), matched);
+            assert!(lookahead.finish(input, |_| {}).is_none());
+        }
+    }
+
+    #[test]
+    #[ignore = "Requires the locally configured cleanup model and llama-server"]
+    fn local_cleanup_lookahead() {
+        let settings = crate::settings::Settings::load().unwrap();
+        let enhancer = Enhancer {
+            model: settings.enhancer_model,
+            server: settings.llama_server,
+        };
+        let service = Service::start().unwrap();
+        let raw = "um we should move the meeting to friday afternoon";
+        let normal = service
+            .run(enhancer.clone(), raw.to_owned(), |_| {})
+            .unwrap();
+        assert!(!normal.is_empty());
+        let draft = Lookahead::default();
+        draft.update(&service, &enhancer, "wrong words".into());
+        draft.update(&service, &enhancer, raw.into());
+        // A FIFO barrier confirms that this draft has finished before finalization.
+        let (tx, rx) = mpsc::channel();
+        service
+            .tasks
+            .send(Box::new(move |_| tx.send(()).unwrap()))
+            .unwrap();
+        rx.recv_timeout(Duration::from_secs(50)).unwrap();
+        let start = Instant::now();
+        let done = draft
+            .finish(raw, |_| panic!("completed draft replayed"))
+            .unwrap();
+        eprintln!("Completed draft handoff: {:?}", start.elapsed());
+        assert!(!done.is_empty());
+        draft.update(&service, &enhancer, raw.into());
+        assert!(
+            draft
+                .finish("different", |_| panic!("stale draft published"))
+                .is_none()
+        );
+        draft.update(&service, &enhancer, raw.into());
+        let start = Instant::now();
+        assert!(draft.finish(raw, |_| {}).is_some());
+        eprintln!("Immediate confirmation: {:?}", start.elapsed());
+    }
 
     #[test]
     #[ignore = "Requires the locally configured cleanup model and llama-server"]

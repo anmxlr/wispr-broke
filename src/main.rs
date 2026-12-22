@@ -1328,13 +1328,17 @@ fn begin_session(
             let snippets = snippets::Matcher::new(&preferences.snippets);
             let live = snippets.clone();
             let preview_notify = recognize_notify.clone();
+            let lookahead = enhancer::Lookahead::default();
+            let tentative = lookahead.clone();
+            let preview_engine = enhancer.clone();
+            let preview_service = cleanup_service.clone();
             let result = speech_service.run(worker, model, audio_rx, preferences, move |text| {
-                post(
-                    event_window,
-                    &preview_notify,
-                    id,
-                    Update::Partial(live.preview(text)),
-                )
+                let preview = live.preview(text);
+                if let Some(config) = &preview_engine {
+                    let raw = format!("{}{}", preview.settled, preview.pending);
+                    tentative.update(&preview_service, config, raw);
+                }
+                post(event_window, &preview_notify, id, Update::Partial(preview))
             });
             recognize_stop.signal();
             let result = match capture.join() {
@@ -1364,14 +1368,19 @@ fn begin_session(
                     Update::Enhancing(text.clone()),
                 );
                 let cleanup_notify = recognize_notify.clone();
-                match cleanup_service.run(enhancer, text.clone(), move |preview| {
+                let publish = move |preview: &str| {
                     post(
                         event_window,
                         &cleanup_notify,
                         id,
                         Update::CleanupPartial(preview.to_owned()),
                     );
-                }) {
+                };
+                let result = match lookahead.finish(&text, publish.clone()) {
+                    Some(cleaned) => Ok(cleaned),
+                    None => cleanup_service.run(enhancer, text.clone(), publish),
+                };
+                match result {
                     Ok(cleaned) => Transcript {
                         // Preserve literal URLs, addresses and custom formatting if the model rewrites them.
                         text: if replacements
