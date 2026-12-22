@@ -44,7 +44,24 @@ impl Enhancer {
     fn start(&self) -> Result<Ready> {
         crate::settings::validate_file(&self.model, "gguf", "Enhancement model")?;
         crate::settings::validate_file(&self.server, "exe", "llama-server")?;
-        let prompt_format = crate::models::cleanup_prompt_format(&self.model)?;
+        // Identifying a large GGUF can take as long as loading it. The server
+        // needs the verified prompt format only when the first request runs.
+        thread::scope(|scope| {
+            let format = scope.spawn(|| crate::models::cleanup_prompt_format(&self.model));
+            let (server, port, key) = self.start_server()?;
+            let prompt_format = format
+                .join()
+                .map_err(|_| anyhow::anyhow!("Model identification failed."))??;
+            Ok(Ready {
+                server,
+                port,
+                key,
+                prompt_format,
+            })
+        })
+    }
+
+    fn start_server(&self) -> Result<(Server, u16, String)> {
         let mut nonce = [0u8; 24];
         unsafe { BCryptGenRandom(None, &mut nonce, BCRYPT_USE_SYSTEM_PREFERRED_RNG).ok()? };
         let key = nonce
@@ -100,12 +117,7 @@ impl Enhancer {
             );
             thread::sleep(Duration::from_millis(25));
         }
-        Ok(Ready {
-            server,
-            port,
-            key,
-            prompt_format,
-        })
+        Ok((server, port, key))
     }
 }
 
@@ -447,11 +459,23 @@ mod tests {
         let pid = ready.server.0.id();
         assert!(!ready.run(raw, |_| {}).unwrap().is_empty());
         eprintln!("Cleanup cold load and generation: {:?}", started.elapsed());
-        let started = Instant::now();
         let ready = prepare(&mut cached, &enhancer).unwrap();
         assert_eq!(ready.server.0.id(), pid);
-        assert!(!ready.run(raw, |_| {}).unwrap().is_empty());
-        eprintln!("Cleanup warm generation: {:?}", started.elapsed());
+        for _ in 0..5 {
+            let started = Instant::now();
+            let mut first = None;
+            let result = ready
+                .run(raw, |_| {
+                    first.get_or_insert_with(|| started.elapsed());
+                })
+                .unwrap();
+            assert!(!result.is_empty());
+            eprintln!(
+                "Cleanup warm first preview {:?}, total {:?}",
+                first.unwrap(),
+                started.elapsed()
+            );
+        }
         ready.server.0.kill().unwrap();
         ready.server.0.wait().unwrap();
         let ready = prepare(&mut cached, &enhancer).unwrap();

@@ -704,6 +704,7 @@ impl App {
             let id = self.next_session;
             let sender = self.sender.clone();
             let cleanup = self.cleanup.clone();
+            cleanup.warm(enhancer.clone());
             thread::Builder::new()
                 .name("selection-cleanup".into())
                 .spawn(move || {
@@ -1296,6 +1297,10 @@ fn begin_session(
         cleanup: cleanup_service,
         preferences,
     } = config;
+    // After an idle unload, overlap cleanup startup with recording and recognition.
+    if let Some(config) = &enhancer {
+        cleanup_service.warm(config.clone());
+    }
     let editable = target.map(|_| desktop::probe_editable_focus());
     let stop = Arc::new(audio::Event::new()?);
     let (audio_tx, audio_rx) = mpsc::channel();
