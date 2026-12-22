@@ -33,6 +33,7 @@ import {
   Folder,
   History,
   Cpu,
+  Download,
   Settings2,
   Info,
   Plus,
@@ -162,6 +163,8 @@ export default function App() {
       return saved;
     }, setSaveStatus);
   const updates = useUpdates(() => autosave.current!.flush());
+  const [installing, setInstalling] = useState<"cpu" | "gpu" | null>(null);
+  const [modelTab, setModelTab] = useState<ModelKind>("speech");
   const [page, setPage] = useState<Page>("General");
   const [devices, setDevices] = useState<Devices>({ inputs: [], outputs: [] });
   const [notice, setNotice] = useState("");
@@ -306,6 +309,27 @@ export default function App() {
     key: "speechModel" | "enhancerModel" | "llamaServer",
     value: string,
   ) => changeDraft((current) => ({ ...current, [key]: value }));
+  async function installEngine(backend: "cpu" | "gpu") {
+    setInstalling(backend);
+    setError("");
+    try {
+      const path = await api<string>("install_engine", { backend });
+      changeDraft((current) => ({
+        ...current,
+        llamaServer: path,
+        engines: { ...current.engines, [backend]: path },
+      }));
+      notify(
+        backend === "gpu"
+          ? "Vulkan GPU engine selected"
+          : "CPU engine selected",
+      );
+    } catch (error) {
+      report(error);
+    } finally {
+      setInstalling(null);
+    }
+  }
   function changePage(next: Page) {
     scrollPositions.current[page] = scroller.current?.scrollTop || 0;
     setPage(next);
@@ -370,6 +394,23 @@ export default function App() {
                 <Keyboard size={20} />
                 Shortcuts
               </h2>
+              {!draft.llamaServer && (
+                <div className="engine-notice" role="status">
+                  <button
+                    className="text-button"
+                    title="Download llama.cpp for local text cleanup"
+                    aria-label="Set up cleanup"
+                    onClick={() => {
+                      setModelTab("cleanup");
+                      scrollPositions.current.Models = 0;
+                      changePage("Models");
+                    }}
+                  >
+                    <Download size={14} />{" "}
+                    {installing ? "Installing..." : "Download llama.cpp"}
+                  </button>
+                </div>
+              )}
               {selectRow(
                 "shortcutBehavior",
                 "Shortcut behavior",
@@ -568,6 +609,10 @@ export default function App() {
     case "Models":
       content = (
         <ModelsPage
+          activeKind={modelTab}
+          setActiveKind={setModelTab}
+          installing={installing}
+          installEngine={installEngine}
           languages={languages}
           draft={draft}
           selectPath={selectPath}
@@ -1182,12 +1227,20 @@ function HistoryPage({
 }
 
 function ModelsPage({
+  activeKind,
+  setActiveKind,
+  installing,
+  installEngine,
   languages,
   draft,
   selectPath,
   report,
   notify,
 }: {
+  activeKind: ModelKind;
+  setActiveKind: (kind: ModelKind) => void;
+  installing: "cpu" | "gpu" | null;
+  installEngine: (backend: "cpu" | "gpu") => void;
   draft: Snapshot;
   languages: LanguagePreferences;
   selectPath: (
@@ -1197,7 +1250,6 @@ function ModelsPage({
   report: (error: unknown) => void;
   notify: (text: string) => void;
 }) {
-  const [activeKind, setActiveKind] = useState<ModelKind>("speech");
   const tabs = useRef<HTMLDivElement>(null);
   function selectKind(kind: ModelKind) {
     setActiveKind(kind);
@@ -1266,6 +1318,39 @@ function ModelsPage({
         hidden={activeKind !== "cleanup"}
       >
         <Section title="Local engine">
+          {(["cpu", "gpu"] as const).map((backend) => {
+            const selected = draft.engines?.[backend] === draft.llamaServer;
+            const name = backend.toUpperCase();
+            return (
+              <Row
+                key={backend}
+                label={backend === "cpu" ? "CPU" : "GPU (Vulkan)"}
+                detail={
+                  backend === "cpu"
+                    ? "Works without a dedicated GPU. 27.7 MB from GitHub."
+                    : "Requires a Vulkan-compatible graphics driver. 31.1 MB from GitHub."
+                }
+              >
+                <button
+                  disabled={!!installing || selected}
+                  onClick={() => void installEngine(backend)}
+                >
+                  {installing === backend ? (
+                    <>
+                      <LoaderCircle className="spinning" size={14} />{" "}
+                      Installing...
+                    </>
+                  ) : selected ? (
+                    "Selected"
+                  ) : draft.engines?.[backend] ? (
+                    "Use " + name
+                  ) : (
+                    "Download " + name
+                  )}
+                </button>
+              </Row>
+            );
+          })}
           <Row
             label="Cleanup engine"
             help="Select the llama-server executable used to run your cleanup GGUF."
@@ -1273,11 +1358,12 @@ function ModelsPage({
               draft.llamaServer ? (
                 <span className="path">{draft.llamaServer}</span>
               ) : (
-                "Choose llama-server.exe to enable cleanup."
+                "Download llama.cpp above or choose an existing llama-server.exe."
               )
             }
           >
             <button
+              disabled={!!installing}
               onClick={() =>
                 void chooseFile("exe")
                   .then((path) => path && selectPath("llamaServer", path))

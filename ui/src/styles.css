@@ -1634,3 +1634,9 @@ button.language-chip:hover:not(:disabled) {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.engine-notice .text-button {
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--text);
+}

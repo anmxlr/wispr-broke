@@ -42,6 +42,7 @@ export interface Snapshot {
   speechModel: string;
   enhancerModel: string;
   llamaServer: string;
+  engines?: Partial<Record<"cpu" | "gpu", string | null>>;
   root: string;
   logs: string;
   version: string;

@@ -617,6 +617,10 @@ impl App {
         if self.insert.is_some() {
             return;
         }
+        if mode == Mode::Selection && !self.settings.llama_server.is_file() {
+            self.status("Download llama.cpp", "Settings > Models > Cleanup");
+            return;
+        }
         let model = self.settings.speech_path();
         if mode != Mode::Selection && !model.is_file() {
             self.status("Speech model needed", "Choose a speech model in Settings.");
@@ -1022,11 +1026,23 @@ impl App {
                     target.submit(self.settings.preferences.auto_submit);
                 }
                 if let Some(error) = self.enhancement_error.as_deref() {
-                    self.status("Inserted original", error);
+                    if self.settings.llama_server.is_file() {
+                        self.status("Inserted original", error);
+                    } else {
+                        self.status(
+                            "Inserted original",
+                            "Download llama.cpp in Models > Cleanup",
+                        );
+                    }
                     return;
                 }
             }
             self.status("Inserted", "");
+        } else if !selection
+            && self.enhancement_error.is_some()
+            && !self.settings.llama_server.is_file()
+        {
+            self.status("Copied original", "Download llama.cpp in Models > Cleanup");
         } else {
             self.status("Copied", "");
         }

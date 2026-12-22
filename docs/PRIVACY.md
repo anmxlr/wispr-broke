@@ -43,6 +43,7 @@ especially in an editor containing sensitive information.
   checks the Windows installer's size and SHA-256 against GitHub's release
   metadata. One installer is cached in the app data folder under `updates`.
   Update requests contain no recordings, transcripts, or settings.
+- Choosing Download CPU or Download GPU fetches a pinned llama.cpp archive from GitHub. The app verifies its size and SHA-256 before extraction into the local runtimes folder. No speech or text is sent.
 - Model downloads contact Hugging Face over HTTPS and verify catalog hashes.
 - Installing a Hindi model uses uv to obtain Python and packages from Python
   distribution hosts and package registries. Model files live in `models/hindi`

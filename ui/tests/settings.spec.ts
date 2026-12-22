@@ -68,6 +68,8 @@ test.beforeEach(async ({ page }) => {
     ) => {
       const data = payload as Record<string, unknown>;
       if (action === "load") return snapshot;
+      if (action === "install_engine")
+        return "C:\\runtime\\" + data.backend + "\\llama-server.exe";
       if (action === "devices")
         return {
           inputs: [
@@ -1058,4 +1060,41 @@ test("General keeps the audio controls visible and shortcut labels clear of rese
     );
     expect(overlap, "Shortcut controls at " + width).toBe(false);
   }
+});
+
+test("missing cleanup runtime links to both downloads and saves the selected engine", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Set up cleanup" }).click();
+  await expect(page.getByRole("tab", { name: "Cleanup" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  for (const backend of ["CPU", "GPU"]) {
+    await page
+      .getByRole("button", { name: "Download " + backend, exact: true })
+      .click();
+    await expect(
+      page.getByText(
+        "C:\\runtime\\" + backend.toLowerCase() + "\\llama-server.exe",
+        { exact: true },
+      ),
+    ).toBeVisible();
+  }
+  await page.getByRole("button", { name: "Use CPU" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("test-settings") || "{}").llamaServer,
+      ),
+    )
+    .toBe("C:\\runtime\\cpu\\llama-server.exe");
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "General", exact: true }).first(),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Set up cleanup" }),
+  ).toHaveCount(0);
 });

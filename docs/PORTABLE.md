@@ -6,8 +6,7 @@
    Runtime. This release does not support ARM64 or CPUs without AVX2.
 3. Run `wispr-broke.exe --settings`, or open Settings from its tray icon.
 4. Canary 180M Flash is ready for dictation. Choose alternatives in **Models**.
-5. Wispr Broke Cleanup 230M is included. For cleanup, install llama.cpp and
-   choose its `llama-server.exe` in **Models > Cleanup** if needed.
+5. Wispr Broke Cleanup 230M is included. For cleanup, open **Models > Cleanup** and choose **Download CPU** or **Download GPU** (Vulkan). You can also browse for an existing llama-server.exe.
 6. Settings save automatically. Shortcuts work while Settings is open except
    while you record a new binding.
 
