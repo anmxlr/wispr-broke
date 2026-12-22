@@ -1,0 +1,90 @@
+name: Stage desktop installers
+on:
+  workflow_dispatch:
+    inputs:
+      standard:
+        description: Native desktop checks run ID from main
+        type: string
+        required: true
+      additional:
+        description: Additional native architectures run ID from main
+        type: string
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Retrieve smoke-tested archive from this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STANDARD: ${{ inputs.standard }}
+          EXTRA: ${{ inputs.additional }}
+          OS: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          run=$STANDARD
+          workflow=native
+          if [[ $OS == *-arm || $OS == *-intel ]]; then
+            run=$EXTRA
+            workflow=architectures
+          fi
+          [[ $run =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$GITHUB_SHA" --arg path ".github/workflows/$workflow.yml" '.path==$path and .head_sha==$sha and .head_branch=="main" and (.event=="push" or .event=="workflow_dispatch") and .conclusion=="success"'
+          gh run download "$run" -n "desktop-$OS"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxdo3 rpm cpio squashfs-tools
+      - run: bash native/formats.sh
+      - run: mv wispr-broke-* packages/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: packages-${{ matrix.os }}
+          path: packages/*
+          compression-level: 0
+          if-no-files-found: error
+  stage:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Stage archives and installers in a draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(awk -F'"' '/^version = /{print $2; exit}' native/Cargo.toml)
+          tag="desktop-v$version"
+          for os in macos-15 macos-15-intel ubuntu-24.04 ubuntu-24.04-arm; do
+            gh run download "$GITHUB_RUN_ID" -n "packages-$os"
+          done
+          sha256sum wispr-broke-macos-{arm64,x64}.zip wispr-broke-linux-{x64,arm64}.tar.gz > SHA256SUMS
+          sha256sum wispr-broke-macos-{arm64,x64}.dmg wispr-broke-linux-{x64,arm64}.{AppImage,deb,rpm} > SHA256SUMS-installers
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --draft --latest=false --target "$GITHUB_SHA" --title "Wispr Broke v$version for macOS and Linux" --notes-file native/README.md
+          fi
+          gh release view "$tag" --json isDraft,targetCommitish | jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish==$sha'
+          for file in SHA256SUMS SHA256SUMS-installers $(awk '{print $2}' SHA256SUMS SHA256SUMS-installers); do
+            for try in 1 2 3; do
+              if gh release view "$tag" --json assets | jq -e --arg n "$file" '.assets[]|select(.name==$n)' >/dev/null; then break; fi
+              gh release upload "$tag" "$file" && break
+              sleep 10
+            done
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            gh release view "$tag" --json assets | jq -e --arg n "$file" --arg d "sha256:$digest" '.assets[]|select(.name==$n and .digest==$d)'
+          done
