@@ -119,7 +119,6 @@ function NotchArtwork() {
           width="4.6"
           height={height}
           rx="2.3"
-          fill="white"
         />
       ))}
     </svg>
@@ -453,8 +452,8 @@ export default function App() {
           >
             <LanguagePicker {...languages} />
             <p className="language-help">
-              Choose the languages you speak to find compatible transcription
-              models. Leave empty to browse all models.
+              Select languages to filter transcription models. Clear your
+              selection to see all models.
             </p>
           </Section>
           <div className="split">
@@ -800,9 +799,6 @@ export default function App() {
                   ],
                   "Choose your preferred appearance. Changes save automatically.",
                 )}
-                <Row label="Version">
-                  <span className="monospace">v{draft.version}</span>
-                </Row>
                 <Row
                   label="Support development"
                   help="Open Razorpay in your browser to support Wispr Broke."

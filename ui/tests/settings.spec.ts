@@ -1027,3 +1027,35 @@ test("an update can be cancelled before installation", async ({ page }) => {
     page.getByRole("button", { name: "Quit and install" }),
   ).toBeHidden();
 });
+
+test("General keeps the audio controls visible and shortcut labels clear of reset buttons", async ({
+  page,
+}) => {
+  for (const [width, height] of [
+    [800, 580],
+    [960, 650],
+    [1120, 720],
+    [1280, 800],
+    [1440, 900],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => document.fonts.ready);
+    await expect(
+      page.getByRole("slider", { name: "Feedback volume" }),
+    ).toBeInViewport({ ratio: 1 });
+    const overlap = await page.locator(".key-card").evaluateAll((cards) =>
+      cards.some((card) => {
+        const label = card.querySelector("h3 .info")!.getBoundingClientRect();
+        const reset = card
+          .querySelector(".icon-button")!
+          .getBoundingClientRect();
+        return (
+          label.right > reset.left &&
+          label.top < reset.bottom &&
+          reset.top < label.bottom
+        );
+      }),
+    );
+    expect(overlap, "Shortcut controls at " + width).toBe(false);
+  }
+});
