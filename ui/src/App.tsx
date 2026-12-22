@@ -309,20 +309,27 @@ export default function App() {
     key: "speechModel" | "enhancerModel" | "llamaServer",
     value: string,
   ) => changeDraft((current) => ({ ...current, [key]: value }));
+  function setCleanupMode(mode: CleanupMode) {
+    changeDraft((current) => configureCleanup(current, mode));
+  }
   async function installEngine(backend: "cpu" | "gpu") {
     setInstalling(backend);
     setError("");
     try {
       const path = await api<string>("install_engine", { backend });
-      changeDraft((current) => ({
-        ...current,
-        llamaServer: path,
-        engines: { ...current.engines, [backend]: path },
-      }));
+      changeDraft((current) =>
+        configureCleanup(
+          {
+            ...current,
+            engines: { ...current.engines, [backend]: path },
+          },
+          current.preferences.cleanupMode ?? "auto",
+        ),
+      );
       notify(
         backend === "gpu"
-          ? "Vulkan GPU engine selected"
-          : "CPU engine selected",
+          ? "Vulkan GPU engine installed"
+          : "CPU engine installed",
       );
     } catch (error) {
       report(error);
@@ -613,6 +620,7 @@ export default function App() {
           setActiveKind={setModelTab}
           installing={installing}
           installEngine={installEngine}
+          setCleanupMode={setCleanupMode}
           languages={languages}
           draft={draft}
           selectPath={selectPath}
@@ -1226,7 +1234,23 @@ function HistoryPage({
   );
 }
 
+type CleanupMode = NonNullable<Preferences["cleanupMode"]>;
+
+function configureCleanup(current: Snapshot, mode: CleanupMode): Snapshot {
+  const { cpu, gpu } = current.engines ?? {};
+  const server =
+    mode === "auto"
+      ? gpu || current.llamaServer || cpu
+      : current.engines?.[mode] || current.llamaServer;
+  return {
+    ...current,
+    llamaServer: server || "",
+    preferences: { ...current.preferences, cleanupMode: mode },
+  };
+}
+
 function ModelsPage({
+  setCleanupMode,
   activeKind,
   setActiveKind,
   installing,
@@ -1237,6 +1261,7 @@ function ModelsPage({
   report,
   notify,
 }: {
+  setCleanupMode: (mode: CleanupMode) => void;
   activeKind: ModelKind;
   setActiveKind: (kind: ModelKind) => void;
   installing: "cpu" | "gpu" | null;
@@ -1250,6 +1275,7 @@ function ModelsPage({
   report: (error: unknown) => void;
   notify: (text: string) => void;
 }) {
+  const mode = draft.preferences.cleanupMode ?? "auto";
   const tabs = useRef<HTMLDivElement>(null);
   function selectKind(kind: ModelKind) {
     setActiveKind(kind);
@@ -1318,8 +1344,52 @@ function ModelsPage({
         hidden={activeKind !== "cleanup"}
       >
         <Section title="Local engine">
+          <Row
+            label="Cleanup processing"
+            detail={
+              mode === "auto"
+                ? "Uses a compatible GPU when available and falls back to CPU."
+                : mode === "cpu"
+                  ? "Runs cleanup on the CPU only."
+                  : "Requires a compatible GPU and driver."
+            }
+          >
+            <div
+              className="cleanup-mode"
+              role="group"
+              aria-label="Cleanup processing"
+            >
+              {(["auto", "cpu", "gpu"] as const).map((option) => {
+                const missing =
+                  option === "gpu"
+                    ? !draft.engines?.gpu &&
+                      (!draft.llamaServer ||
+                        draft.llamaServer === draft.engines?.cpu)
+                    : option === "cpu" &&
+                      !draft.llamaServer &&
+                      !draft.engines?.cpu;
+                return (
+                  <button
+                    key={option}
+                    aria-pressed={mode === option}
+                    disabled={!!installing || missing}
+                    title={
+                      missing
+                        ? "Download the " +
+                          option.toUpperCase() +
+                          " engine below first."
+                        : undefined
+                    }
+                    onClick={() => setCleanupMode(option)}
+                  >
+                    {option === "auto" ? "Automatic" : option.toUpperCase()}
+                  </button>
+                );
+              })}
+            </div>
+          </Row>
           {(["cpu", "gpu"] as const).map((backend) => {
-            const selected = draft.engines?.[backend] === draft.llamaServer;
+            const installed = !!draft.engines?.[backend];
             const name = backend.toUpperCase();
             return (
               <Row
@@ -1332,7 +1402,7 @@ function ModelsPage({
                 }
               >
                 <button
-                  disabled={!!installing || selected}
+                  disabled={!!installing || installed}
                   onClick={() => void installEngine(backend)}
                 >
                   {installing === backend ? (
@@ -1340,10 +1410,8 @@ function ModelsPage({
                       <LoaderCircle className="spinning" size={14} />{" "}
                       Installing...
                     </>
-                  ) : selected ? (
-                    "Selected"
-                  ) : draft.engines?.[backend] ? (
-                    "Use " + name
+                  ) : installed ? (
+                    "Installed"
                   ) : (
                     "Download " + name
                   )}

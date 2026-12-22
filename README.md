@@ -229,7 +229,10 @@ recording a new shortcut; saved shortcut changes take effect immediately.
 ### Local cleanup models
 
 In **Models > Cleanup**, add a compatible local GGUF and select it. Choose **Download CPU** for broad compatibility or **Download GPU** for a Vulkan device.
-Wispr Broke verifies the download, tests the engine and selects it automatically.
+Wispr Broke verifies the download and tests the engine. Under **Cleanup processing**,
+**Automatic** prefers an available GPU and retries on CPU if acceleration fails.
+Choose **CPU** or **GPU** to pin cleanup to that device. Downloading another
+engine keeps your processing preference. This setting does not affect transcription.
 Both builds can be installed side by side. Use **Browse** for an existing
 `llama-server.exe` or put it on PATH. The selection saves automatically.
 The built-in catalog lists 230M, 350M, 1.2B and 2.6B models. Hosted downloads

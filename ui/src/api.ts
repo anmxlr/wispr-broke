@@ -10,6 +10,7 @@ export interface Preferences {
   cleanupShortcut: Shortcut;
   selectionCleanupShortcut: Shortcut;
   cancelShortcut: Shortcut;
+  cleanupMode?: "auto" | "cpu" | "gpu";
   shortcutBehavior: string;
   preferredLanguages: string[];
   microphone: string;

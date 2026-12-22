@@ -1081,7 +1081,17 @@ test("missing cleanup runtime links to both downloads and saves the selected eng
       ),
     ).toBeVisible();
   }
-  await page.getByRole("button", { name: "Use CPU" }).click();
+  const mode = page.getByRole("group", { name: "Cleanup processing" });
+  await expect(mode.getByRole("button", { name: "Automatic" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await mode.getByRole("button", { name: "GPU" }).click();
+  await expect(mode.getByRole("button", { name: "GPU" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await mode.getByRole("button", { name: "CPU" }).click();
   await expect
     .poll(() =>
       page.evaluate(
@@ -1097,4 +1107,22 @@ test("missing cleanup runtime links to both downloads and saves the selected eng
   await expect(
     page.getByRole("button", { name: "Set up cleanup" }),
   ).toHaveCount(0);
+});
+
+test("installing a GPU engine preserves explicit CPU until Automatic is chosen", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Set up cleanup" }).click();
+  const mode = page.getByRole("group", { name: "Cleanup processing" });
+  await expect(mode.getByRole("button", { name: "GPU" })).toBeDisabled();
+  await page.getByRole("button", { name: "Download CPU", exact: true }).click();
+  await mode.getByRole("button", { name: "CPU" }).click();
+  await page.getByRole("button", { name: "Download GPU", exact: true }).click();
+  await expect(mode.getByRole("button", { name: "CPU" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByText(/runtime.*cpu.*llama-server/)).toBeVisible();
+  await mode.getByRole("button", { name: "Automatic" }).click();
+  await expect(page.getByText(/runtime.*gpu.*llama-server/)).toBeVisible();
 });

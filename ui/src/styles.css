@@ -1640,3 +1640,25 @@ button.language-chip:hover:not(:disabled) {
   white-space: nowrap;
   color: var(--text);
 }
+
+.cleanup-mode {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  background: var(--chrome);
+  border-radius: 10px;
+}
+.cleanup-mode button {
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  padding: 7px 13px;
+  border-radius: 7px;
+}
+.cleanup-mode button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.cleanup-mode button[aria-pressed="true"] {
+  color: var(--chrome);
+  background: var(--text);
+}
