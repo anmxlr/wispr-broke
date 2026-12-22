@@ -163,6 +163,15 @@ pub enum AppTheme {
     System,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CleanupMode {
+    #[default]
+    Auto,
+    Cpu,
+    Gpu,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
@@ -170,6 +179,7 @@ pub struct Preferences {
     pub cleanup_shortcut: Shortcut,
     pub selection_cleanup_shortcut: Shortcut,
     pub cancel_shortcut: Shortcut,
+    pub cleanup_mode: CleanupMode,
     pub shortcut_behavior: ShortcutBehavior,
     pub preferred_languages: Vec<String>,
     pub microphone: String,
@@ -204,6 +214,7 @@ impl Default for Preferences {
             cleanup_shortcut: Shortcut::cleanup(),
             selection_cleanup_shortcut: Shortcut::selection(),
             cancel_shortcut: Shortcut::cancel(),
+            cleanup_mode: CleanupMode::Auto,
             shortcut_behavior: ShortcutBehavior::Auto,
             preferred_languages: Vec::new(),
             microphone: String::new(),
@@ -395,6 +406,7 @@ mod tests {
             preferred_languages: vec!["en".into(), "hi".into()],
             history_limit: 25,
             app_theme: AppTheme::Light,
+            cleanup_mode: CleanupMode::Gpu,
             shortcut_behavior: ShortcutBehavior::Toggle,
             ..Preferences::default()
         };

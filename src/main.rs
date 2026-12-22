@@ -212,7 +212,12 @@ fn main() {
             let raw = args.next().context("Expected a transcript to enhance.")?;
             println!(
                 "{}",
-                Enhancer { model, server }.run(&raw.to_string_lossy(), |_| {})?
+                Enhancer {
+                    model,
+                    server,
+                    ..Default::default()
+                }
+                .run(&raw.to_string_lossy(), |_| {})?
             );
             return Ok(());
         }
@@ -592,10 +597,7 @@ impl App {
             .set_idle_minutes(self.settings.preferences.unload_minutes);
         let model = self.settings.speech_path();
         self.speech.warm(self.assets.worker.clone(), model);
-        self.cleanup.warm(Enhancer {
-            model: self.settings.enhancer_model.clone(),
-            server: self.settings.llama_server.clone(),
-        });
+        self.cleanup.warm(Enhancer::configured(&self.settings));
     }
 
     fn start(&mut self, mode: Mode, pressed_at: u32) {
@@ -650,10 +652,7 @@ impl App {
             self.start_selection(target, key);
             return;
         }
-        let enhancer = (mode == Mode::Enhance).then(|| Enhancer {
-            model: self.settings.enhancer_model.clone(),
-            server: self.settings.llama_server.clone(),
-        });
+        let enhancer = (mode == Mode::Enhance).then(|| Enhancer::configured(&self.settings));
         match begin_session(
             self.window,
             SessionConfig {
@@ -693,10 +692,7 @@ impl App {
         let generation = shortcut_input::generation();
         let result = (|| -> Result<Session> {
             let target = target.context(selection::TextIssue::Unavailable)?;
-            let enhancer = Enhancer {
-                model: self.settings.enhancer_model.clone(),
-                server: self.settings.llama_server.clone(),
-            };
+            let enhancer = Enhancer::configured(&self.settings);
             settings::validate_file(&enhancer.model, "gguf", "Cleanup model")?;
             settings::validate_file(&enhancer.server, "exe", "llama-server")?;
             let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));

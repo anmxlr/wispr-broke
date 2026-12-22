@@ -28,9 +28,9 @@ pub fn installed(root: &Path, backend: &str) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-fn probe(dir: &Path, gpu: bool) -> Result<()> {
-    let result = Command::new(dir.join(SERVER))
-        .current_dir(dir)
+pub fn gpu_available(server: &Path) -> Result<bool> {
+    let result = Command::new(server)
+        .current_dir(server.parent().context("Invalid engine path.")?)
         .arg("--list-devices")
         .creation_flags(CREATE_NO_WINDOW.0)
         .output()
@@ -39,14 +39,26 @@ fn probe(dir: &Path, gpu: bool) -> Result<()> {
         result.status.success(),
         "Could not start llama.cpp. Try the CPU engine."
     );
-    if gpu {
-        ensure!(
-            [result.stdout, result.stderr]
-                .iter()
-                .any(|bytes| String::from_utf8_lossy(bytes).contains("Vulkan0:")),
-            "No Vulkan GPU detected. Update your graphics driver or choose CPU."
-        );
-    }
+    Ok([result.stdout, result.stderr].iter().any(|bytes| {
+        String::from_utf8_lossy(bytes).lines().any(|line| {
+            line.trim_start().split_once(':').is_some_and(|(id, _)| {
+                ["Vulkan", "CUDA", "HIP", "ROCm", "SYCL"]
+                    .iter()
+                    .any(|prefix| {
+                        id.strip_prefix(prefix)
+                            .is_some_and(|n| n.parse::<u32>().is_ok())
+                    })
+            })
+        })
+    }))
+}
+
+fn probe(dir: &Path, gpu: bool) -> Result<()> {
+    let detected = gpu_available(&dir.join(SERVER))?;
+    ensure!(
+        !gpu || detected,
+        "No Vulkan GPU detected. Update your graphics driver or choose CPU."
+    );
     Ok(())
 }
 
@@ -130,9 +142,13 @@ mod tests {
                 .unwrap()
                 .join(".artifacts/bundle")
                 .join(crate::settings::DEFAULT_CLEANUP);
-            let text = crate::enhancer::Enhancer { model, server }
-                .run("um please move the meeting to friday", |_| {})
-                .unwrap();
+            let text = crate::enhancer::Enhancer {
+                model,
+                server,
+                ..Default::default()
+            }
+            .run("um please move the meeting to friday", |_| {})
+            .unwrap();
             assert!(text.to_lowercase().contains("friday"));
         }
         fs::remove_dir_all(root).unwrap();

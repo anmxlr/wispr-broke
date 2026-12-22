@@ -516,10 +516,7 @@ fn transcribe(
         && settings.llama_server.is_file();
     let (text, enhanced) = if clean {
         match backend.cleanup.run(
-            enhancer::Enhancer {
-                model: settings.enhancer_model.clone(),
-                server: settings.llama_server.clone(),
-            },
+            enhancer::Enhancer::configured(settings),
             original.clone(),
             |_| {},
         ) {

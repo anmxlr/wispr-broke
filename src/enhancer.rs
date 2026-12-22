@@ -1,3 +1,4 @@
+use crate::preferences::CleanupMode;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -19,10 +20,12 @@ use windows::{
     core::{Error, PCWSTR, w},
 };
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Enhancer {
     pub model: PathBuf,
     pub server: PathBuf,
+    pub mode: CleanupMode,
+    pub cpu_server: Option<PathBuf>,
 }
 
 const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
@@ -38,22 +41,73 @@ const STOP_TOKENS: [&str; 8] = [
 ];
 
 impl Enhancer {
+    pub fn configured(settings: &crate::settings::Settings) -> Self {
+        let mode = settings.preferences.cleanup_mode;
+        let cpu_server = crate::models::runtime::installed(&settings.root, "cpu");
+        let mut server = settings.llama_server.clone();
+        // A custom executable remains usable in any mode. Prefer the managed
+        // Vulkan worker when Auto was saved before the GPU download.
+        if mode != CleanupMode::Cpu
+            && cpu_server.as_ref() == Some(&server)
+            && let Some(gpu) = crate::models::runtime::installed(&settings.root, "gpu")
+        {
+            server = gpu;
+        }
+        Self {
+            model: settings.enhancer_model.clone(),
+            server,
+            mode,
+            cpu_server,
+        }
+    }
+
+    fn cpu(&self) -> Self {
+        Self {
+            server: self
+                .cpu_server
+                .clone()
+                .unwrap_or_else(|| self.server.clone()),
+            mode: CleanupMode::Cpu,
+            ..self.clone()
+        }
+    }
+
     pub fn run(&self, raw: &str, preview: impl FnMut(&str)) -> Result<String> {
         self.start()?.run(raw, preview)
     }
 
     fn start(&self) -> Result<Ready> {
         crate::settings::validate_file(&self.model, "gguf", "Enhancement model")?;
-        crate::settings::validate_file(&self.server, "exe", "llama-server")?;
+
         // Identifying a large GGUF can take as long as loading it. The server
         // needs the verified prompt format only when the first request runs.
         thread::scope(|scope| {
             let format = scope.spawn(|| crate::models::cleanup_prompt_format(&self.model));
-            let (server, port, key) = self.start_server()?;
+            let try_gpu = || -> Result<_> {
+                crate::settings::validate_file(&self.server, "exe", "llama-server")?;
+                ensure!(
+                    crate::models::runtime::gpu_available(&self.server)?,
+                    "GPU unavailable. Download the GPU engine or choose Automatic."
+                );
+                self.start_server(true)
+            };
+            let (worker, gpu) = match self.mode {
+                CleanupMode::Cpu => (self.start_server(false)?, false),
+                CleanupMode::Gpu => (try_gpu()?, true),
+                CleanupMode::Auto if self.cpu_server.as_ref() == Some(&self.server) => {
+                    (self.start_server(false)?, false)
+                }
+                CleanupMode::Auto => match try_gpu() {
+                    Ok(worker) => (worker, true),
+                    Err(_) => (self.cpu().start_server(false)?, false),
+                },
+            };
+            let (server, port, key) = worker;
             let prompt_format = format
                 .join()
                 .map_err(|_| anyhow::anyhow!("Model identification failed."))??;
             Ok(Ready {
+                gpu,
                 server,
                 port,
                 key,
@@ -62,7 +116,8 @@ impl Enhancer {
         })
     }
 
-    fn start_server(&self) -> Result<(Server, u16, String)> {
+    fn start_server(&self, gpu: bool) -> Result<(Server, u16, String)> {
+        crate::settings::validate_file(&self.server, "exe", "llama-server")?;
         let mut nonce = [0u8; 24];
         unsafe { BCryptGenRandom(None, &mut nonce, BCRYPT_USE_SYSTEM_PREFERRED_RNG).ok()? };
         let key = nonce
@@ -83,6 +138,11 @@ impl Enhancer {
                 "--api-key",
                 &key,
             ])
+            .args(if gpu {
+                &["--n-gpu-layers", "99"][..]
+            } else {
+                &["--device", "none", "--n-gpu-layers", "0"][..]
+            })
             .arg("--model")
             .arg(&self.model)
             .args([
@@ -123,6 +183,7 @@ impl Enhancer {
 }
 
 struct Ready {
+    gpu: bool,
     prompt_format: crate::models::CleanupPrompt,
     server: Server,
     port: u16,
@@ -434,9 +495,16 @@ impl Service {
                 // server. A broken connection gets one fresh process instead.
                 let result = match result {
                     Err(err) if cached.is_some() && !err.is::<Rejected>() => {
+                        let fallback = enhancer.mode == CleanupMode::Auto
+                            && cached.as_ref().is_some_and(|(_, ready)| ready.gpu);
                         *cached = None;
-                        let recovered =
-                            prepare(cached, &enhancer).and_then(|ready| ready.run(&raw, preview));
+                        let recovered = (|| {
+                            if fallback {
+                                // Retain the CPU worker for this automatic session.
+                                *cached = Some((enhancer.clone(), enhancer.cpu().start()?));
+                            }
+                            prepare(cached, &enhancer)?.run(&raw, preview)
+                        })();
                         if recovered.as_ref().is_err_and(|err| !err.is::<Rejected>()) {
                             *cached = None;
                         }
@@ -736,15 +804,55 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Requires both downloaded runtimes, a Vulkan GPU and the 230M model"]
+    fn cleanup_mode_switch_and_recovery() {
+        let path = |name| PathBuf::from(std::env::var_os(name).unwrap());
+        let mut config = Enhancer {
+            server: path("TEST_GPU_SERVER"),
+            cpu_server: Some(path("TEST_CPU_SERVER")),
+            model: path("TEST_CLEANUP_MODEL"),
+            mode: CleanupMode::Auto,
+        };
+        let service = Service::start().unwrap();
+        let check = |config: &Enhancer, gpu: bool, interrupt: bool| {
+            let text = service
+                .run(
+                    config.clone(),
+                    "please move our meeting to friday".into(),
+                    |_| {},
+                )
+                .unwrap();
+            assert!(text.to_lowercase().contains("friday"));
+            let (tx, rx) = mpsc::channel();
+            service
+                .tasks
+                .send(Box::new(move |cached| {
+                    let worker = &mut cached.as_mut().unwrap().1;
+                    if interrupt {
+                        worker.port = 0;
+                    }
+                    tx.send(worker.gpu).unwrap();
+                }))
+                .unwrap();
+            assert_eq!(rx.recv().unwrap(), gpu);
+        };
+        check(&config, true, true);
+        check(&config, false, false);
+        config.mode = CleanupMode::Gpu;
+        check(&config, true, false);
+        config.mode = CleanupMode::Cpu;
+        config.server = config.cpu_server.clone().unwrap();
+        check(&config, false, false);
+        config.mode = CleanupMode::Auto;
+        config.server = config.model.with_file_name("missing-gpu.exe");
+        check(&config, false, false);
+    }
+
+    #[test]
     #[ignore = "Requires the locally configured cleanup model and llama-server"]
     fn local_cleanup_paragraphs_and_long_selection() {
         let settings = crate::settings::Settings::load().unwrap();
-        let mut ready = Enhancer {
-            model: settings.enhancer_model,
-            server: settings.llama_server,
-        }
-        .start()
-        .unwrap();
+        let mut ready = Enhancer::configured(&settings).start().unwrap();
         let raw = "  um please move the meeting to friday\r\n\r\n\tand send a copy to alex  \n";
         let cleaned = ready.run(raw, |_| {}).unwrap();
         assert!(
@@ -765,10 +873,7 @@ mod tests {
     #[ignore = "Requires the locally configured cleanup model and llama-server"]
     fn local_cleanup_recovers_broken_connection() {
         let settings = crate::settings::Settings::load().unwrap();
-        let enhancer = Enhancer {
-            model: settings.enhancer_model,
-            server: settings.llama_server,
-        };
+        let enhancer = Enhancer::configured(&settings);
         let service = Service::start().unwrap();
         service.warm(enhancer.clone());
         let (tx, rx) = mpsc::channel();
@@ -825,10 +930,7 @@ mod tests {
     #[ignore = "Requires the locally configured cleanup model and llama-server"]
     fn local_cleanup_lookahead() {
         let settings = crate::settings::Settings::load().unwrap();
-        let enhancer = Enhancer {
-            model: settings.enhancer_model,
-            server: settings.llama_server,
-        };
+        let enhancer = Enhancer::configured(&settings);
         let service = Service::start().unwrap();
         let raw = "um we should move the meeting to friday afternoon";
         let normal = service
@@ -867,10 +969,7 @@ mod tests {
     #[ignore = "Requires the locally configured cleanup model and llama-server"]
     fn local_cleanup_reuses_server_between_requests() {
         let settings = crate::settings::Settings::load().unwrap();
-        let enhancer = Enhancer {
-            model: settings.enhancer_model,
-            server: settings.llama_server,
-        };
+        let enhancer = Enhancer::configured(&settings);
         let mut cached = None;
         let raw = "um we should move the meeting to friday afternoon";
         let started = Instant::now();
