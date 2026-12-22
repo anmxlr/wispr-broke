@@ -15,6 +15,7 @@ import {
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "@tauri-apps/api/core";
+import { useUpdates } from "./updates";
 import { Autosave, type SaveStatus } from "./autosave";
 import {
   Languages,
@@ -161,6 +162,7 @@ export default function App() {
       setSavedHistoryLimit(saved.preferences.historyLimit);
       return saved;
     }, setSaveStatus);
+  const updates = useUpdates(() => autosave.current!.flush());
   const [page, setPage] = useState<Page>("General");
   const [devices, setDevices] = useState<Devices>({ inputs: [], outputs: [] });
   const [notice, setNotice] = useState("");
@@ -757,6 +759,9 @@ export default function App() {
                   </div>
                 </div>
               </div>
+              <Section title="Software updates" icon={RotateCcw}>
+                {updates}
+              </Section>
               <Section title="Acknowledgments">
                 <div className="acknowledgments">
                   <strong>Built for your voice. Runs on your device.</strong>

@@ -951,3 +951,79 @@ test("speech and cleanup models use full-width horizontal rows", async ({
     }
   }
 });
+
+test("updates are opt-in and require a separate installation click", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const original = window.__WISPR_BROKE_TEST_API__!;
+    let checks = 0;
+    window.__WISPR_BROKE_TEST_API__ = async (action, data) => {
+      if (action === "update_check") {
+        document.body.dataset.checked = "true";
+        if (++checks === 1) throw new Error("Offline");
+        if (checks === 2) return null;
+        return { version: "0.10.0", size: 450000000 };
+      }
+      if (action === "update_download") return null;
+      if (action === "update_install") {
+        document.body.dataset.installed = "true";
+        return null;
+      }
+      return original(action, data);
+    };
+  });
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("About").click();
+  await expect(page.locator("body")).not.toHaveAttribute(
+    "data-checked",
+    "true",
+  );
+  await button("Check for updates").click();
+  await expect(page.getByText("Error: Offline")).toBeVisible();
+  await button("Check for updates").click();
+  await expect(page.getByText("Wispr Broke is up to date.")).toBeVisible();
+  await button("Check for updates").click();
+  await expect(page.getByText(/Wispr Broke v0.10.0/)).toBeVisible();
+  await button("Download update").click();
+  await expect(button("Quit and install")).toBeVisible();
+  await button("General").click();
+  await button("About").click();
+  await expect(page.locator("body")).not.toHaveAttribute(
+    "data-installed",
+    "true",
+  );
+  await button("Quit and install").click();
+  await expect(page.locator("body")).toHaveAttribute("data-installed", "true");
+});
+
+test("an update can be cancelled before installation", async ({ page }) => {
+  await page.evaluate(() => {
+    const original = window.__WISPR_BROKE_TEST_API__!;
+    let cancel: () => void;
+    window.__WISPR_BROKE_TEST_API__ = async (action, data) => {
+      if (action === "update_check")
+        return { version: "1.0.0", size: 100000000 };
+      if (action === "update_progress") return 23000000;
+      if (action === "update_download")
+        return new Promise((_, reject) => {
+          cancel = () => reject("Download cancelled.");
+        });
+      if (action === "update_cancel") {
+        cancel();
+        return null;
+      }
+      return original(action, data);
+    };
+  });
+  await page.getByRole("button", { name: "About" }).click();
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await page.getByRole("button", { name: "Download update" }).click();
+  await expect(page.getByRole("progressbar")).toHaveAttribute("value", "23");
+  await page.getByRole("button", { name: "Cancel download" }).click();
+  await expect(page.getByText("Download cancelled.")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Quit and install" }),
+  ).toBeHidden();
+});

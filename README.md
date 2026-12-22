@@ -34,6 +34,15 @@ The Windows release is unsigned. Compare each file with its SHA-256 sidecar
 before installing. For macOS and Linux, see the [preview setup guide](native/README.md)
 for permissions, dependencies and shortcuts. The remaining instructions cover Windows.
 
+## Updating on Windows
+
+Open **Settings > About > Software updates** and choose **Check for updates**.
+When a newer stable version is available, choose **Download update**. After
+verification, choose **Quit and install** and follow Windows Installer. Reopen
+Wispr Broke from Start. Portable and source builds remain separate from the
+installed copy. Older builds without this option need a one-time manual upgrade
+from [GitHub Releases](https://github.com/anmxlr/wispr-broke/releases/latest).
+
 ## On-device cleanup
 
 Press **Ctrl+Shift+Space** to dictate and clean up in one step. Already typed

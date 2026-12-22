@@ -38,6 +38,11 @@ especially in an editor containing sensitive information.
 
 ## Network use
 
+- On Windows, checking for updates contacts GitHub Releases only when requested.
+  Downloading an update contacts GitHub and its asset hosting service. The app
+  checks the Windows installer's size and SHA-256 against GitHub's release
+  metadata. One installer is cached in the app data folder under `updates`.
+  Update requests contain no recordings, transcripts, or settings.
 - Model downloads contact Hugging Face over HTTPS and verify catalog hashes.
 - Installing a Hindi model uses uv to obtain Python and packages from Python
   distribution hosts and package registries. Model files live in `models/hindi`

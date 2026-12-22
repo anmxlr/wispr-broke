@@ -1587,3 +1587,28 @@ button.language-chip:hover:not(:disabled) {
     padding: 6px 10px;
   }
 }
+
+.software-update {
+  padding: 16px 18px;
+  display: grid;
+  gap: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.software-update p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.software-update progress {
+  width: 100%;
+  margin-top: 12px;
+  height: 6px;
+  accent-color: var(--accent);
+}
+.update-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
