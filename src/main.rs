@@ -20,6 +20,7 @@ mod settings;
 mod settings_app;
 mod shortcut_input;
 mod snippets;
+mod updater;
 
 use activation::Activation;
 use anyhow::{Context, Result, bail, ensure};
@@ -51,6 +52,7 @@ const SESSION_EVENT: u32 = WM_APP + 1;
 const TRAY_EVENT: u32 = WM_APP + 2;
 const TRAY_ACTION: u32 = WM_APP + 5;
 const SHORTCUT_RELEASE: u32 = WM_APP + 6;
+const INSTALL_STARTED: u32 = WM_APP + 8;
 const RELEASE_TIMER: usize = 8;
 const STATUS_TIMER: usize = 2;
 const INSERT_TIMER: usize = 3;
@@ -367,6 +369,14 @@ impl App {
                     if app.tray_menu()? {
                         break;
                     }
+                }
+                INSTALL_STARTED
+                    if app.settings_owns_window(HWND(message.wParam.0 as *mut _))
+                        && app.session.is_none()
+                        && app.insert.is_none()
+                        && app.clipboard_restore.is_none() =>
+                {
+                    break;
                 }
                 SETTINGS_REQUEST => app.open_settings(),
                 SETTINGS_CHANGED => app.reload_settings(),

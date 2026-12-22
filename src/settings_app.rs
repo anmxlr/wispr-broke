@@ -23,6 +23,7 @@ struct Backend {
     smoke: bool,
     ready: AtomicBool,
     settings: Mutex<Settings>,
+    updater: crate::updater::Updater,
     download: Mutex<Option<(models::Kind, models::Download)>>,
     speech: engine::Service,
     cleanup: enhancer::Service,
@@ -90,6 +91,7 @@ pub fn run(smoke: bool, preserve_focus: bool) -> Result<()> {
         ready: AtomicBool::new(false),
         settings: Mutex::new(Settings::load()?),
         download: Mutex::new(None),
+        updater: Default::default(),
         speech: engine::Service::start()?,
         cleanup: enhancer::Service::start()?,
     });
@@ -181,6 +183,34 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
         .clone();
     match action {
         "load" => Ok(snapshot(&settings)),
+        "update_check" => backend.updater.check(),
+        "update_download" => backend.updater.download(&settings.root),
+        "update_progress" => Ok(backend.updater.progress()),
+        "update_cancel" => {
+            backend.updater.cancel();
+            Ok(Value::Null)
+        }
+        "update_install" => {
+            ensure!(!backend.smoke, "Installation is disabled during checks.");
+            let download = backend
+                .download
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Downloads are busy."))?;
+            ensure!(
+                download.is_none(),
+                "Finish the model download before updating."
+            );
+            let window = unsafe { FindWindowW(w!("WisprBroke.NativeNotch"), None)? };
+            ensure!(
+                !unsafe { IsWindowVisible(window) }.as_bool(),
+                "Wait for the dictation notch to close before installing."
+            );
+            backend.updater.install(&settings.root)?;
+            unsafe {
+                PostMessageW(window, crate::INSTALL_STARTED, WPARAM(owner), LPARAM(0))?;
+            }
+            Ok(Value::Null)
+        }
         "shortcut_capture" => {
             let active = payload["active"]
                 .as_bool()
@@ -255,6 +285,7 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
                 Some("logs") => crate::logging::directory().display().to_string(),
                 Some("recordings") => history::recordings(&settings.root).display().to_string(),
                 Some("creator") => "https://anmxlr.dev".into(),
+                Some("releases") => crate::updater::RELEASES.into(),
                 Some("source") => "https://github.com/anmxlr/wispr-broke".into(),
                 Some("donate") => "https://rzp.io/rzp/TfCONor".into(),
                 _ => bail!("Unknown location."),
@@ -555,6 +586,7 @@ mod tests {
             ready: AtomicBool::new(false),
             settings: Mutex::new(settings),
             download: Mutex::new(None),
+            updater: Default::default(),
             speech: engine::Service::start().unwrap(),
             cleanup: enhancer::Service::start().unwrap(),
         };
