@@ -24,9 +24,9 @@ requires no account, and works offline once the models and runtimes are installe
 
 | Platform | Download | What's included |
 | --- | --- | --- |
-| Windows 10/11 x64 | [Stable release](https://github.com/anmxlr/wispr-broke/releases/latest) | Dictation, live notch, history and optional local cleanup. For v0.1.2 the installers bundle Whisper Tiny and the ZIP needs a model. |
-| macOS, Apple Silicon | [Preview ZIP](https://github.com/anmxlr/wispr-broke/releases/download/v0.1.2-alpha.1/wispr-broke-macos-arm64.zip) | Offline dictation with Whisper Tiny. The app is ad hoc signed and has no Apple notarization. |
-| Linux, Ubuntu 24.04 x64 | [Preview archive](https://github.com/anmxlr/wispr-broke/releases/download/v0.1.2-alpha.1/wispr-broke-linux-x64.tar.gz) | Offline dictation with Whisper Tiny. Use X11 for global shortcuts. |
+| Windows 10/11 x64 | [Stable release](https://github.com/anmxlr/wispr-broke/releases/latest) | Dictation, live notch, history and optional local cleanup. The EXE, MSI and ZIP include Canary 180M Flash and Wispr Broke 230M. Cleanup requires llama-server. |
+| macOS, Apple Silicon | [Preview ZIP](https://github.com/anmxlr/wispr-broke/releases/download/v0.1.4-alpha.1/wispr-broke-macos-arm64.zip) | Offline dictation with Canary 180M Flash. The app is ad hoc signed and has no Apple notarization. |
+| Linux, Ubuntu 24.04 x64 | [Preview archive](https://github.com/anmxlr/wispr-broke/releases/download/v0.1.4-alpha.1/wispr-broke-linux-x64.tar.gz) | Offline dictation with Canary 180M Flash. Use X11 for global shortcuts. |
 
 **Snippets** are included in Windows v0.1.1 and later.
 
