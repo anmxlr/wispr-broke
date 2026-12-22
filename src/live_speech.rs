@@ -6,7 +6,8 @@ use anyhow::Result;
 
 const FRAME: usize = RATE * 30 / 1000;
 const PAUSE_FRAMES: usize = 20;
-const PREVIEW_INTERVAL: usize = RATE * 3 / 2;
+const PREVIEW_INTERVAL: usize = FRAME * 24; // 720 ms for the first live words.
+const SLOW_INTERVAL: usize = RATE * 3 / 2;
 const MIN_CHUNK: usize = RATE * 3;
 const MAX_CHUNK: usize = RATE * 12;
 
@@ -56,11 +57,20 @@ pub fn recognize(
             && scanner.examined >= preview_at
             && scanner.examined - scanner.start >= PREVIEW_INTERVAL
         {
-            preview_at = scanner.examined + PREVIEW_INTERVAL;
+            let started = std::time::Instant::now();
             // Continuous speech still gets a preview. At the next pause, decode this segment once
             // more with its full context and only then commit it to the final transcript.
-            if let Ok(text) = decode(&samples[scanner.start..scanner.examined]) {
-                decoded_range = Some(scanner.start..scanner.examined);
+            let preview = decode(&samples[scanner.start..]);
+            // Back off on slower devices or long segments to avoid a preview backlog.
+            let cost = (started.elapsed().as_secs_f32() * RATE as f32) as usize;
+            preview_at = samples.len()
+                + if preview.is_ok() {
+                    (cost * 3).max(PREVIEW_INTERVAL)
+                } else {
+                    SLOW_INTERVAL
+                };
+            if let Ok(text) = preview {
+                decoded_range = Some(scanner.start..samples.len());
                 let mut pending = String::new();
                 if !settled.is_empty() && !text.trim().is_empty() {
                     pending.push(' ');
@@ -189,6 +199,25 @@ mod tests {
     use std::cell::Cell;
 
     #[test]
+    fn first_preview_uses_the_whole_packet_before_one_second() {
+        let mut previews = Vec::new();
+        let mut calls = 0;
+        let result = recognize(
+            (0..37).map(|_| Ok(vec![0.1; RATE / 50])),
+            |pcm| {
+                calls += 1;
+                Ok(pcm.len().to_string())
+            },
+            |preview| previews.push(preview.pending),
+            true,
+        )
+        .unwrap();
+        assert_eq!(previews, [(RATE * 720 / 1000).to_string()]);
+        assert_eq!(result, (RATE * 740 / 1000).to_string());
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
     fn exact_preview_is_reused_but_new_audio_is_always_decoded() {
         for tail in [0, 1] {
             let mut calls = 0;
@@ -221,7 +250,7 @@ mod tests {
                 ended.set(true);
                 None
             }));
-        let mut old_preview = String::new();
+        let mut previews = Vec::new();
         let final_text = recognize(
             packets,
             |pcm| {
@@ -234,12 +263,12 @@ mod tests {
             },
             |preview| {
                 assert!(!ended.get());
-                old_preview = preview.pending;
+                previews.push(preview.pending);
             },
             true,
         )
         .unwrap();
-        assert_eq!(old_preview, "partial");
+        assert_eq!(previews, ["partial", "finished words"]);
         assert_eq!(final_text, "finished words");
     }
 
@@ -260,7 +289,7 @@ mod tests {
                 .into())
             },
             |preview| {
-                if !preview.settled.is_empty() {
+                if !preview.settled.is_empty() && preview.pending.is_empty() {
                     committed.push(preview.settled);
                 }
             },

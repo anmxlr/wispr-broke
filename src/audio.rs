@@ -22,7 +22,7 @@ use windows::{
 };
 
 pub const RATE: usize = 16_000;
-pub const CHUNK: usize = RATE / 20;
+pub const CHUNK: usize = RATE / 50; // Deliver 20 ms frames aligned with the encoder.
 pub const SPECTRUM_BANDS: usize = 12;
 pub type Spectrum = [f32; SPECTRUM_BANDS];
 const LIMIT: usize = RATE * 120;

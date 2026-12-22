@@ -1,4 +1,4 @@
-use super::{CHUNK, RATE, SPECTRUM_BANDS, Spectrum};
+use super::{RATE, SPECTRUM_BANDS, Spectrum};
 
 const SIZE: usize = 1024; // 64 ms at the capture sample rate.
 const LOW_HZ: f32 = 80.0;
@@ -43,7 +43,7 @@ impl Analyzer {
             self.until_update -= 1;
             if self.until_update == 0 {
                 publish(self.analyze());
-                self.until_update = CHUNK; // 20 updates per second.
+                self.until_update = RATE / 20; // 20 updates per second.
             }
         }
     }
