@@ -1,15 +1,33 @@
-param([switch] $Offline, [switch] $BuildOnly, [switch] $ForceInstall)
+param([switch] $Offline, [switch] $BuildOnly, [switch] $ForceInstall, [switch] $Vulkan)
 $ErrorActionPreference = 'Stop'
 $engine = Join-Path $PSScriptRoot '../engine'
+$previousLib = $env:LIB
 $previousCmakeArgs = $env:TRANSCRIBE_CMAKE_ARGS
 $env:TRANSCRIBE_CMAKE_ARGS = '-DGGML_NATIVE=OFF -DGGML_SSE42=ON -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON -DGGML_AVX512=OFF'
 $targetDir = Join-Path $engine 'target'
 $buildArgs = @('build', '--release', '--locked', '--target-dir', $targetDir, '--manifest-path', (Join-Path $engine 'Cargo.toml'))
+if ($Vulkan) { $buildArgs += @('--features', 'vulkan') }
 if ($Offline) { $buildArgs += '--offline' }
 try {
+    if ($Vulkan -and $env:VULKAN_SDK) {
+        $env:LIB = "$(Join-Path $env:VULKAN_SDK 'Lib');$previousLib"
+    }
     & cargo @buildArgs
     if ($LASTEXITCODE -ne 0) { throw "Worker build failed ($LASTEXITCODE)." }
     $worker = Join-Path $targetDir 'release/wispr-broke-stt-worker.exe'
+    if ($Vulkan) {
+        if (-not $BuildOnly) {
+            $installed = Join-Path $engine 'bin/wispr-broke-stt-worker-vulkan.exe'
+            Copy-Item -LiteralPath $worker -Destination $installed -Force
+            if ((Get-FileHash -LiteralPath $installed).Hash -ne (Get-FileHash -LiteralPath $worker).Hash) {
+                throw 'Installed Vulkan worker differs from the build output.'
+            }
+            Write-Output $installed
+        } else {
+            Write-Output $worker
+        }
+        return
+    }
     if (-not $BuildOnly) {
         $installed = Join-Path $engine 'bin/wispr-broke-stt-worker.exe'
         $builtHash = (Get-FileHash -LiteralPath $worker -Algorithm SHA256).Hash
@@ -38,5 +56,6 @@ try {
     }
     Write-Output $worker
 } finally {
+    $env:LIB = $previousLib
     $env:TRANSCRIBE_CMAKE_ARGS = $previousCmakeArgs
 }

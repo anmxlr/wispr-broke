@@ -154,6 +154,13 @@ verifies its size and SHA-256. Alternatively, select a speech model in Settings.
 Cargo reuses unchanged worker builds. Use `-RebuildWorker` to force a fresh copy.
 Close this checkout's running app before replacing its executables.
 
+For optional Windows GPU acceleration, install the Vulkan SDK and run
+`powershell -ExecutionPolicy Bypass -File scripts/build-worker.ps1 -Vulkan`
+after the normal build. Restart the app. The local build tries the Vulkan
+worker for GGUF speech models and falls back to the CPU worker if loading
+or inference fails. To return to CPU only, close the app and remove
+`engine/bin/wispr-broke-stt-worker-vulkan.exe`. The standard package stays CPU-only.
+
 Maintainers can build a portable ZIP
 with [the release instructions](docs/RELEASING.md); extracted packages follow
 [the portable guide](docs/PORTABLE.md).

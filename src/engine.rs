@@ -91,21 +91,44 @@ impl Service {
         model: PathBuf,
         packets: Receiver<crate::audio::AudioPacket>,
         preferences: crate::preferences::Preferences,
-        update: impl FnMut(Preview) + Send + 'static,
+        mut update: impl FnMut(Preview) + Send + 'static,
     ) -> Result<Recognition> {
         let (sender, receiver) = mpsc::channel();
         self.tasks
             .send(Box::new(move |cached| {
                 let mut audio = Vec::new();
-                let packets = packets.into_iter().inspect(|packet| {
-                    if let Ok(samples) = packet {
-                        audio.extend_from_slice(samples);
-                    }
-                });
+                let mut packets = packets.into_iter();
+                let mut capture_failed = false;
                 let result = prepare(cached, &worker, &model)
                     .and_then(|loaded| {
                         loaded.engine.preferences = preferences;
-                        loaded.engine.transcribe(loaded.streaming, packets, update)
+                        let capture = packets.by_ref().inspect(|packet| match packet {
+                            Ok(samples) => audio.extend_from_slice(samples),
+                            Err(_) => capture_failed = true,
+                        });
+                        let result =
+                            loaded
+                                .engine
+                                .transcribe(loaded.streaming, capture, &mut update);
+                        if result.is_ok() || !loaded.engine.gpu || capture_failed {
+                            return result;
+                        }
+                        // A driver failure must not lose speech already consumed by the worker.
+                        let mut cpu = Engine::start(&worker)?;
+                        loaded.streaming = cpu.load(&model)?;
+                        cpu.preferences = std::mem::take(&mut loaded.engine.preferences);
+                        loaded.engine = cpu;
+                        let replay = std::mem::take(&mut audio);
+                        audio.reserve(replay.len());
+                        let frames = replay
+                            .chunks(crate::audio::RATE / 2)
+                            .map(|part| Ok(part.to_vec()));
+                        let capture = frames.chain(packets).inspect(|packet| {
+                            if let Ok(samples) = packet {
+                                audio.extend_from_slice(samples);
+                            }
+                        });
+                        loaded.engine.transcribe(loaded.streaming, capture, update)
                     })
                     .map(|text| Recognition { text, audio });
                 if result.is_err() {
@@ -131,8 +154,7 @@ fn prepare<'a>(
     };
     if !reuse {
         *cached = None;
-        let mut engine = Engine::for_model(worker, model)?;
-        let streaming = engine.load(model)?;
+        let (engine, streaming) = Engine::open(worker, model)?;
         *cached = Some(Loaded {
             model: model.to_owned(),
             worker: worker.to_owned(),
@@ -171,6 +193,8 @@ fn language_hint<'a>(preferred: &[String], supported: &'a [String]) -> Option<&'
 
 pub struct Engine {
     languages: Vec<String>,
+    unified: bool,
+    gpu: bool,
     child: Child,
     #[cfg(windows)]
     _job: crate::child::Job,
@@ -226,6 +250,36 @@ impl Engine {
         })
     }
 
+    pub fn open(worker: &Path, model: &Path) -> Result<(Self, bool)> {
+        #[cfg(windows)]
+        if model
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"))
+        {
+            let accelerated = worker.with_file_name("wispr-broke-stt-worker-vulkan.exe");
+            if accelerated.is_file() {
+                let attempt = Self::spawn(Command::new(accelerated)).and_then(|mut engine| {
+                    engine.gpu = true;
+                    let streaming = engine.load(model)?;
+                    if streaming && engine.unified {
+                        // Trigger lazy shader compilation while the service warms up.
+                        // Finalize the synthetic stream before accepting real microphone data.
+                        engine.begin_stream()?;
+                        engine.feed(&vec![0.0; crate::audio::RATE * 2 / 5])?;
+                        engine.finish()?;
+                    }
+                    Ok((engine, streaming))
+                });
+                if let Ok(loaded) = attempt {
+                    return Ok(loaded);
+                }
+            }
+        }
+        let mut engine = Self::for_model(worker, model)?;
+        let streaming = engine.load(model)?;
+        Ok((engine, streaming))
+    }
+
     pub fn for_model(worker: &Path, model: &Path) -> Result<Self> {
         #[cfg(windows)]
         if model.extension().is_some_and(|ext| ext == "hindi") {
@@ -273,6 +327,8 @@ impl Engine {
             input,
             output,
             languages: Vec::new(),
+            unified: false,
+            gpu: false,
             batch_only: false,
             inference_timeout: 90,
             preferences: Default::default(),
@@ -295,12 +351,15 @@ impl Engine {
 
     pub fn load(&mut self, model: &Path) -> Result<bool> {
         let optional = model.extension().is_some_and(|ext| ext == "hindi");
+        let backend = if self.gpu { "Vulkan" } else { "Cpu" };
         let loaded = self.request(
-            json!({"Load": {"path": model, "backend": "Cpu", "device": "Auto"}}),
+            json!({"Load": {"path": model, "backend": backend, "device": "Auto"}}),
             &[],
             if optional { 180 } else { 90 },
         )?;
-        let capabilities = &loaded["Loaded"]["capabilities"];
+        let info = &loaded["Loaded"];
+        self.unified = info["arch"] == "parakeet" && info["variant"] == "unified-en-0.6b";
+        let capabilities = &info["capabilities"];
         self.languages = capabilities["languages"]
             .as_array()
             .into_iter()
@@ -332,6 +391,29 @@ impl Engine {
     }
 
     pub fn begin_stream(&mut self) -> Result<()> {
+        // Only Unified supports this training menu. Keep its full 5.6 s history.
+        if self.unified {
+            let chunk = if self.gpu {
+                160
+            } else if thread::available_parallelism().is_ok_and(|n| n.get() >= 12) {
+                560
+            } else {
+                1040
+            };
+            let stream = json!({"family":{"ParakeetBuffered":{"chunk_ms":chunk,"right_ms":240}}});
+            if self
+                .request(
+                    json!({"StreamBegin":{"run": self.run_options(),"stream":stream}}),
+                    &[],
+                    15,
+                )
+                .is_ok_and(|reply| reply == "Ok")
+            {
+                return Ok(());
+            }
+            // Older workers may not accept this profile. Retry with model defaults.
+            self.unified = false;
+        }
         let response = self.request(
             json!({"StreamBegin": {"run": self.run_options(), "stream": {}}}),
             &[],
@@ -445,6 +527,61 @@ mod tests {
         assert_eq!(language_hint(&["fr".into()], &supported), None);
         assert_eq!(language_hint(&["hi".into(), "en".into()], &supported), None);
         assert_eq!(language_hint(&[], &supported), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "Requires a local speech model and WISPR_TEST_PCM (16 kHz mono f32)"]
+    fn local_transcription_latency() {
+        use std::time::Instant;
+        let path = std::env::var_os("WISPR_TEST_PCM").expect("WISPR_TEST_PCM");
+        let bytes = std::fs::read(path).unwrap();
+        let samples = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|x| f32::from_le_bytes(*x))
+            .collect::<Vec<_>>();
+        let settings = crate::settings::Settings::load().unwrap();
+        let worker =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("engine/bin/wispr-broke-stt-worker.exe");
+        for baseline in [true, false] {
+            let model = settings.speech_path();
+            let (mut engine, streaming) = if baseline {
+                let mut cpu = Engine::for_model(&worker, &model).unwrap();
+                let streaming = cpu.load(&model).unwrap();
+                cpu.unified = false;
+                (cpu, streaming)
+            } else {
+                Engine::open(&worker, &model).unwrap()
+            };
+            engine.preferences = settings.preferences.clone();
+            let chunk = if baseline {
+                crate::audio::RATE / 20
+            } else {
+                crate::audio::CHUNK
+            };
+            let start = Instant::now();
+            let elapsed = |n| Duration::from_secs_f64(n as f64 / crate::audio::RATE as f64);
+            let packets = samples.chunks(chunk).enumerate().map(|(i, part)| {
+                thread::sleep(elapsed(i * chunk + part.len()).saturating_sub(start.elapsed()));
+                Ok(part.to_vec())
+            });
+            let mut first = None;
+            let result = engine
+                .transcribe(streaming, packets, |preview| {
+                    if !preview.is_empty() {
+                        first.get_or_insert(start.elapsed());
+                    }
+                })
+                .unwrap();
+            let tail = start.elapsed().saturating_sub(elapsed(samples.len()));
+            eprintln!(
+                "baseline={baseline} gpu={} first={first:?} tail={tail:?} text={result}",
+                engine.gpu
+            );
+            assert!(!result.is_empty());
+        }
     }
 
     #[test]
