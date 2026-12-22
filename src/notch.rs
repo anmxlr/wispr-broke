@@ -527,6 +527,15 @@ fn paint(window: HWND, surface: &mut Surface) -> Result<()> {
     })
 }
 
+// A smooth rise and landing, staggered left to right with a brief rest per loop.
+fn dot_lift(seconds: f32, dot: usize) -> f32 {
+    let local = (seconds - dot as f32 * 0.14).rem_euclid(0.9);
+    if local >= 0.48 {
+        return 0.0;
+    }
+    7.0 * (std::f32::consts::PI * local / 0.48).sin().powi(2)
+}
+
 fn draw(canvas: &mut Canvas, surface: &mut Surface) {
     let scale = surface.scale;
     let width = surface.size.cx as f32 / scale;
@@ -575,27 +584,31 @@ fn draw(canvas: &mut Canvas, surface: &mut Surface) {
             } else {
                 display.levels
             });
-            // Fade the last live spectrum into a single travelling highlight.
+            // Keep the preview boundary fixed as three bars become the loading dots.
             let elapsed = surface.phase_since.elapsed().as_secs_f32();
-            let sweep = (elapsed / 1.05).fract() * (BARS as f32 + 5.0) - 3.0;
+            let blend = if busy { (elapsed / 0.12).min(1.0) } else { 0.0 };
             for (index, pair) in EDGES.windows(2).enumerate() {
                 let level = levels[pair[0]..pair[1]].iter().copied().fold(0.0, f32::max);
-                let light = if busy {
-                    (-0.38 * (index as f32 - sweep).powi(2)).exp()
-                } else {
-                    0.0
-                };
-                let fade = if busy { (elapsed / 0.16).min(1.0) } else { 0.0 };
-                let height = BAR + 10.0 * level.clamp(0.0, 1.0) + 4.0 * light * fade;
+                let mut x = left + PITCH * index as f32 + BAR * 0.5;
+                let mut y = center;
+                let mut diameter = BAR;
+                if busy {
+                    if matches!(index, 2 | 4 | 6) {
+                        let dot = index / 2 - 1;
+                        diameter += (6.5 - BAR) * blend;
+                        x += (1.0 - dot as f32) * 3.0 * blend;
+                        y += (2.0 - dot_lift(elapsed, dot)) * blend;
+                    } else if blend >= 1.0 {
+                        continue;
+                    } else {
+                        diameter *= 1.0 - blend;
+                    }
+                }
+                let height = diameter + 10.0 * level * (1.0 - blend);
                 canvas.rounded(
-                    [
-                        left + PITCH * index as f32,
-                        center - height * 0.5,
-                        BAR,
-                        height,
-                    ],
-                    BAR * 0.5,
-                    (255.0 - 172.0 * fade * (1.0 - light)) as u8,
+                    [x - diameter * 0.5, y - height * 0.5, diameter, height],
+                    diameter * 0.5,
+                    255,
                     scale,
                 );
             }
@@ -880,6 +893,21 @@ mod tests {
                 pending: String::new(),
             });
             assert_eq!(display.width(), 600.0);
+        }
+    }
+
+    #[test]
+    fn loading_dots_peak_in_sequence_and_rest_between_waves() {
+        for dot in 0..3 {
+            let peak = 0.24 + 0.14 * dot as f32;
+            assert!((dot_lift(peak, dot) - 7.0).abs() < 0.001);
+            assert!((dot_lift(peak + 0.9, dot) - 7.0).abs() < 0.001);
+            assert_eq!(dot_lift(0.84, dot), 0.0);
+            for other in 0..3 {
+                if dot != other {
+                    assert!(dot_lift(peak, other) < dot_lift(peak, dot));
+                }
+            }
         }
     }
 
