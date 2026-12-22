@@ -1,35 +1,41 @@
-# Wispr Broke desktop preview
+# Wispr Broke 0.1.5 for macOS and Linux
 
-This experimental build shares the speech worker, Canary 180M Flash model, streaming
-preview logic and tap/hold behavior with Windows. It supports offline dictation
-in a small transcript window. The Windows notch, settings, cleanup, history,
-tray and model manager are not included in this preview.
+Both downloads include Canary 180M Flash for dictation and Wispr Broke 230M
+for local cleanup. Both run offline on CPU. No account or separate engine
+download is required. This edition uses a compact transcript window. The
+Windows notch, Settings, history, snippets and model manager are Windows-only.
 
 ## Installation
 
-- macOS on Apple Silicon: unzip and open Wispr Broke. The preview is ad hoc
-  signed, without Apple notarization. Gatekeeper may block it. Grant microphone
-  permission for recording. Typing into other apps requires Accessibility access.
-- Ubuntu 24.04 x64: extract the entire archive, install libxdo3 and run
-  ./wispr-broke from the extracted directory. Use an X11 session for global
+- **Apple Silicon Mac** ? Unzip and move Wispr Broke to Applications.
+  The app is ad hoc signed and not Apple-notarized. Gatekeeper may block
+  launch. Grant microphone access for recording and Accessibility access
+  only if you want automatic typing.
+- **Ubuntu 24.04 x64** ? Extract the whole archive, install libxdo3 and
+  run ./wispr-broke from the extracted folder. Use X11 for global
   shortcuts. On Wayland use Record and Copy text.
 
-## Dictation
+## Dictation and cleanup
 
-Click Record, speak, then Stop. Use Copy text to paste your transcript elsewhere.
-If available, tap Ctrl+Shift+Space twice to start and stop or hold to dictate.
-Recording is limited to five minutes. Keep the window visible to see recording
-status. Optional automatic typing sends text to whichever app has focus when
-recognition finishes. Leave this off if you switch windows during dictation.
+Click Record, speak, then Stop. Recordings stop after five minutes. If
+available, tap Ctrl+Shift+Space twice or hold it to dictate. Enable automatic
+typing only if you will keep the destination focused until processing finishes.
+
+Turn on **Clean up after dictation** or paste a draft into the window and
+choose **Clean text**. Review the result, use **Undo cleanup** to restore
+the original in the window, or choose **Copy text**. Undo does not change
+text already sent to another app. If cleanup fails, the original stays in
+the window.
 
 ## Build from source
 
-See .github/workflows/native.yml for system packages and pinned Rust dependencies.
-From the repository root on macOS or Linux run:
+See .github/workflows/native.yml for prerequisites. Run these commands from
+the repository root on the target platform.
 
     cargo build --manifest-path engine/Cargo.toml --release --locked
     cargo build --manifest-path native/Cargo.toml --release --locked
+    bash native/build-cleanup.sh
     bash native/package.sh
 
-Packaging downloads Canary 180M Flash from the pinned default manifest, checks its
-digest and runs the packaged app with --smoke-test before creating the archive.
+The build uses pinned llama.cpp revision 06a0bf6714f1b4192af5a0e7e777dbedd699f95b.
+Packaging verifies both model hashes and tests both workers.

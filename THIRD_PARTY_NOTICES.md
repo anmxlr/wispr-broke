@@ -33,13 +33,13 @@ external sound recordings are bundled.
   is distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
   The [Q8_0 GGUF conversion by handy-computer](https://huggingface.co/handy-computer/canary-180m-flash-gguf)
   is packaged without further changes.
-- Windows packages also include [Wispr Broke Cleanup 230M](https://huggingface.co/anmxlr/wisprbroke_lfm2.5-230m),
+- Desktop packages also include [Wispr Broke Cleanup 230M](https://huggingface.co/anmxlr/wisprbroke_lfm2.5-230m),
   fine-tuned for cleanup by anmxlr and quantized to Q8_0. The publisher declares
   [Apache 2.0](third-party/Whisper-Apache-2.0.txt). The listed
   [Liquid AI base model](https://huggingface.co/LiquidAI/LFM2.5-230M)
   has its own [LFM Open License](third-party/LFM-Open-License.txt).
   The app packages the published GGUF under a descriptive filename.
-  Cleanup uses a separately installed [llama.cpp server](https://github.com/ggml-org/llama.cpp).
+  On macOS and Linux the bundled cleanup worker links llama.cpp (MIT, see llama.cpp-LICENSE.txt in the package). Windows cleanup uses a separately installed [llama.cpp server](https://github.com/ggml-org/llama.cpp).
 
 Settings uses Tauri, React, Radix UI, and Lucide icons, along with their
 dependencies. Binary packages include `dependency-licenses/`, containing actual

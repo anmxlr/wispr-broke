@@ -26,19 +26,30 @@ jobs:
       - run: cargo build --locked --release
       - run: ./target/release/wispr-broke-stt-worker --print-defaults | python3 -m json.tool
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxdo-dev libxkbcommon-dev
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxdo-dev libxkbcommon-dev espeak-ng ffmpeg
       - run: cargo test --release --locked
         working-directory: native
       - run: cargo build --release --locked
         working-directory: native
-      - run: bash ../native/package.sh
+      - run: bash ../native/build-cleanup.sh
+      - name: Verify bundled transcription and cleanup
+        run: |
+          if [[ "$(uname)" == Darwin ]]; then
+            say -o speech.aiff "Please move our meeting to Friday afternoon."
+            afconvert -f WAVE -d LEI16@16000 -c 1 speech.aiff speech.wav
+          else
+            espeak-ng -s 145 -w input.wav "Please move our meeting to Friday afternoon."
+            ffmpeg -loglevel error -i input.wav -ar 16000 -ac 1 speech.wav
+          fi
+          python3 -c 'import wave; f=wave.open("speech.wav"); open("speech.pcm","wb").write(f.readframes(f.getnframes()))'
+          bash ../native/package.sh "$PWD/speech.pcm"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: desktop-${{ matrix.os }}
           path: wispr-broke-*
           if-no-files-found: error
 
-  preview:
+  release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: speech
     runs-on: ubuntu-24.04
@@ -49,7 +60,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Stage both tested archives in a draft prerelease
+      - name: Stage both tested archives in a draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -57,4 +68,4 @@ jobs:
           gh run download "$GITHUB_RUN_ID" -n desktop-macos-15
           gh run download "$GITHUB_RUN_ID" -n desktop-ubuntu-24.04
           sha256sum wispr-broke-macos-arm64.zip wispr-broke-linux-x64.tar.gz > SHA256SUMS
-          gh release create "v$version" --draft --prerelease --target "$GITHUB_SHA" --title "Wispr Broke v$version for macOS and Linux" --notes-file native/README.md SHA256SUMS wispr-broke-macos-arm64.zip wispr-broke-linux-x64.tar.gz
+          gh release create "desktop-v$version" --draft --latest=false --target "$GITHUB_SHA" --title "Wispr Broke v$version for macOS and Linux" --notes-file native/README.md SHA256SUMS wispr-broke-macos-arm64.zip wispr-broke-linux-x64.tar.gz

@@ -27,6 +27,8 @@ else
   mkdir -p "$bin"
 fi
 cp native/target/release/wispr-broke engine/target/release/wispr-broke-stt-worker "$bin/"
+cp native/target/cleanup/wispr-cleanup "$bin/"
+cp native/target/llama/LICENSE "$resources/llama.cpp-LICENSE.txt"
 cp LICENSE THIRD_PARTY_NOTICES.md native/README.md "$resources/"
 mkdir -p "$resources/engine" "$resources/third-party"
 cp -R engine/licenses engine/LICENSE-HANDY "$resources/engine/"
@@ -38,14 +40,21 @@ dest=pathlib.Path(sys.argv[1])/"model.gguf"
 subprocess.run(["curl","-fLsS","--retry","3",m["url"],"-o",dest],check=True)
 if dest.stat().st_size != m["size"] or hashlib.sha256(dest.read_bytes()).hexdigest()!=m["sha256"]:
     sys.exit("Unexpected speech model hash")
+cleanup=next(m for m in json.load(open("models/cleanup-catalog.json"))["models"] if m["id"]=="lfm2.5-230m-cleanup")
+file=next(f for f in cleanup["files"] if f["quant"]=="Q8_0")
+dest=dest.with_name("cleanup.gguf")
+subprocess.run(["curl","-fLsS","--retry","3",file["url"],"-o",dest],check=True)
+if dest.stat().st_size != file["size"] or hashlib.sha256(dest.read_bytes()).hexdigest()!=file["sha256"]:
+    sys.exit("Unexpected cleanup model hash")
 PY
 if [[ $(uname) == Darwin ]]; then
   codesign --force --sign - "$bin/wispr-broke-stt-worker"
+  codesign --force --sign - "$bin/wispr-cleanup"
   codesign --force --sign - "$app"
   codesign --verify --deep --strict "$app"
-  "$bin/wispr-broke" --smoke-test
+  "$bin/wispr-broke" --smoke-test "$@"
   ditto -c -k --keepParent "$app" wispr-broke-macos-arm64.zip
 else
-  "$bin/wispr-broke" --smoke-test
+  "$bin/wispr-broke" --smoke-test "$@"
   tar czf wispr-broke-linux-x64.tar.gz -C out wispr-broke
 fi
