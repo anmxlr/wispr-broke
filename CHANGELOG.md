@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6 (2026-12-23)
+
+- Download and install Windows updates from Settings, then reopen the app automatically.
+- Check for updates on macOS and Linux, verify the package and restart from the app.
+- Protect active dictation, support cancellation and check SHA-256 before installing.
+
 ## 0.1.5 for macOS and Linux (2026-12-22)
 
 - Bundle Canary 180M Flash, Wispr Broke 230M and both offline CPU engines.
