@@ -15,6 +15,20 @@ Windows notch, Settings, history, snippets and model manager are Windows-only.
   run ./wispr-broke from the extracted folder. Use X11 for global
   shortcuts. On Wayland use Record and Copy text.
 
+## In-app updates
+
+Choose **Check for updates** in the desktop window. Finish any recording,
+copy the text you want to keep and clear the transcript before choosing
+**Download and install**. The app checks GitHub for a matching stable
+desktop package and verifies its SHA-256 digest before installing it.
+Choose **Restart to finish update** to load the new version.
+
+Updates use curl. On Mac, move the app out of the mounted disk image into a
+writable Applications folder first. Linux AppImages and extracted archives
+need a writable parent folder. Mac and extracted Linux builds keep the previous
+folder beside the updated app as a backup. DEB and RPM installations use
+pkexec and may prompt for system authorization.
+
 ## Dictation and cleanup
 
 Click Record, speak, then Stop. Recordings stop after five minutes. If

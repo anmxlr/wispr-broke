@@ -48,3 +48,5 @@ settings.*.json
 /.wix/
 *.msi
 *.wixpdb
+
+/native/target/

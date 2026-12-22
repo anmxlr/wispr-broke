@@ -10,6 +10,9 @@ mod engine;
 mod live_speech;
 #[path = "../../src/preview.rs"]
 mod preview;
+#[path = "../../src/update_version.rs"]
+mod update_version;
+mod updater;
 mod preferences {
     #[derive(Default)]
     pub struct Preferences {
@@ -38,6 +41,7 @@ enum Update {
     Original(String),
 }
 struct App {
+    updater: updater::Updater,
     _manager: Option<GlobalHotKeyManager>,
     shortcut: bool,
     service: engine::Service,
@@ -131,6 +135,9 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         ctx.request_repaint_after(Duration::from_millis(40));
         while let Ok(e) = GlobalHotKeyEvent::receiver().try_recv() {
+            if self.updater.busy() {
+                continue;
+            }
             if e.state == HotKeyState::Pressed {
                 if !matches!(self.state, Activation::Pressed(_)) {
                     self.toggle(true)
@@ -193,7 +200,19 @@ impl eframe::App for App {
         }
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.add_space(14.);
-            ui.heading("Wispr Broke");
+            ui.horizontal_wrapped(|ui| {
+                ui.heading("Wispr Broke");
+                self.updater.show(
+                    ui,
+                    self.updates.is_none() && self.text.is_empty() && self.original.is_none(),
+                );
+            });
+            if self.updater.busy() {
+                if self.updater.installing() && ctx.input(|i| i.viewport().close_requested()) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                }
+                return;
+            }
             ui.label(if self.shortcut {
                 "Tap or hold Ctrl + Shift + Space to dictate."
             } else {
@@ -231,6 +250,13 @@ impl eframe::App for App {
                 }
                 if ui.button("Copy text").clicked() {
                     ctx.copy_text(self.text.clone())
+                }
+                if self.updates.is_none()
+                    && (!self.text.is_empty() || self.original.is_some())
+                    && ui.button("Clear").clicked()
+                {
+                    self.text.clear();
+                    self.original = None;
                 }
                 ui.label(&self.status);
             });
@@ -312,6 +338,7 @@ fn main() -> eframe::Result {
                 .is_ok()
             });
             Ok(Box::new(App {
+                updater: updater::Updater::default(),
                 _manager: manager,
                 shortcut,
                 service,
