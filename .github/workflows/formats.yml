@@ -1,0 +1,50 @@
+name: Desktop installer formats
+on:
+  push:
+    branches: [verify-desktop-formats]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Retrieve tested archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: "51121015178"
+          OS: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          tag=desktop-v$(awk -F'"' '/^version = /{print $2; exit}' native/Cargo.toml)
+          if [[ $OS == *-arm || $OS == *-intel ]]; then
+            [[ $RUN =~ ^[0-9]+$ ]]
+            for i in {1..60}; do
+              state=$(gh run view "$RUN" --json status --jq .status)
+              if [[ $state == completed ]]; then break; fi
+              sleep 15
+            done
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" | jq -e '.path==".github/workflows/architectures.yml" and .head_branch=="main" and .event=="workflow_dispatch" and .conclusion=="success"'
+            gh run download "$RUN" -n "desktop-$OS"
+          else
+            file=wispr-broke-linux-x64.tar.gz
+            if [[ $OS == macos-15 ]]; then file=wispr-broke-macos-arm64.zip; fi
+            gh release download "$tag" -p "$file" -p SHA256SUMS
+            grep -F "  $file" SHA256SUMS | shasum -a 256 -c -
+          fi
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxdo3 rpm cpio squashfs-tools
+      - run: bash native/formats.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: packages-${{ matrix.os }}
+          path: packages/*
+          compression-level: 0
+          if-no-files-found: error
