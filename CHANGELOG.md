@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.1.3 (unreleased)
+## 0.1.4 (2026-12-22)
+
+- Retry rejected cleanup in smaller passages and recover broken worker connections.
+- Capture audio sooner and improve live transcription, shortcut handling and cleanup latency.
+- Filter transcription models by language and add optional Hindi and Hinglish models.
+- Refresh Settings, sharpen Windows icons and shrink the notch with a three-dot loading animation.
+- Check for Windows updates from Settings > About and verify the MSI before installation.
+
+## 0.1.3 (2026-12-21)
 
 - Bundle Canary 180M Flash and Wispr Broke Cleanup 230M in Windows downloads.
 - Use Canary 180M Flash for the macOS and Linux dictation previews.

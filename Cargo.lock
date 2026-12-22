@@ -4381,7 +4381,7 @@ dependencies = [
 
 [[package]]
 name = "wispr-broke"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "anyhow",
  "serde",
