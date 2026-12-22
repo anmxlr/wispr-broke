@@ -1,9 +1,21 @@
-// Repackage the checked-in artwork without changing its pixels. No dependencies.
+// Repack the checked-in PNGs, or regenerate them from vector geometry with --render.
 import { readFileSync, writeFileSync } from "node:fs";
-const sizes = [16, 24, 32, 48, 64, 128, 256];
-const images = sizes.map(size => {
-  const png = readFileSync(new URL(`../icons/png/app-icon-dark-${size}.png`, import.meta.url));
-  if (png.readUInt32BE(0) !== 0x89504e47 || png.readUInt32BE(16) !== size || png.readUInt32BE(20) !== size)
+const sizes = [
+  16, 20, 24, 28, 32, 36, 40, 44, 48, 56, 60, 64, 72, 80, 96, 128, 256,
+];
+if (process.argv.includes("--render")) {
+  const { render } = await import("./render-icons.mjs");
+  await render(sizes);
+}
+const images = sizes.map((size) => {
+  const png = readFileSync(
+    new URL(`../icons/png/app-icon-dark-${size}.png`, import.meta.url),
+  );
+  if (
+    png.readUInt32BE(0) !== 0x89504e47 ||
+    png.readUInt32BE(16) !== size ||
+    png.readUInt32BE(20) !== size
+  )
     throw new Error(`Invalid ${size}px icon`);
   return png;
 });
@@ -20,4 +32,7 @@ images.forEach((png, index) => {
   header.writeUInt32LE(offset, entry + 12);
   offset += png.length;
 });
-writeFileSync(new URL("../icons/icon.ico", import.meta.url), Buffer.concat([header, ...images]));
+writeFileSync(
+  new URL("../icons/icon.ico", import.meta.url),
+  Buffer.concat([header, ...images]),
+);

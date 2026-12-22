@@ -15,7 +15,7 @@ Edit the theme variables in `ui/src/styles.css`. Keep the initial background in
 `tauri.conf.json` and `ui/index.html` aligned with the dark theme.
 
 Windows uses `icons/icon.ico` for the executable, Settings window, and tray.
-The transparent PNGs in `icons/png/` use the small wallet symbol at 16 through 64 px and the full symbol at 128 and 256 px. A grey outline keeps the wallet visible against light backgrounds. Repack the ICO with `node scripts/build-icons.mjs`. The SVG favicon adapts to the browser color scheme.
+The transparent PNGs in `icons/png/` use the small wallet symbol at 16 through 64 px and the full symbol from 72 through 256 px. A grey outline keeps the wallet visible against light backgrounds. To regenerate all sizes from vector artwork, install the UI dependencies and Playwright Chromium, then run `node scripts/build-icons.mjs --render`. Repack existing PNGs without Chromium with `node scripts/build-icons.mjs`. The SVG favicon adapts to the browser color scheme.
 
 Gabarito is bundled locally. Preserve `third-party/Gabarito-OFL.txt` in binary
 packages; no network request is needed to load the font or brand artwork.
