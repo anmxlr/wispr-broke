@@ -1,6 +1,9 @@
 #[path = "../../src/activation.rs"]
 mod activation;
 mod audio;
+mod cleanup;
+#[path = "../../src/cleanup_text.rs"]
+mod cleanup_text;
 #[path = "../../src/engine.rs"]
 mod engine;
 #[path = "../../src/live_speech.rs"]
@@ -30,7 +33,9 @@ use std::{
 };
 enum Update {
     Preview(String),
+    Cleaning,
     Done(Result<String>),
+    Original(String),
 }
 struct App {
     _manager: Option<GlobalHotKeyManager>,
@@ -46,6 +51,8 @@ struct App {
     status: String,
     paste: bool,
     insert: bool,
+    auto_clean: bool,
+    original: Option<String>,
 }
 impl App {
     fn begin(&mut self, paste: bool) -> Result<()> {
@@ -57,6 +64,7 @@ impl App {
         let (events, updates) = mpsc::channel();
         let service = self.service.clone();
         let model = self.model.clone();
+        let cleanup_dir = self.auto_clean.then(|| self.dir.clone());
         let worker = self.dir.join("wispr-broke-stt-worker");
         std::thread::spawn(move || {
             let previews = events.clone();
@@ -76,8 +84,16 @@ impl App {
                     },
                 )
                 .map(|r| r.text);
-            let _ = events.send(Update::Done(result));
+            if let (Some(dir), Ok(text)) = (cleanup_dir, &result)
+                && !text.trim().is_empty()
+            {
+                let _ = events.send(Update::Cleaning);
+                send_cleanup(&events, &dir, text);
+            } else {
+                let _ = events.send(Update::Done(result));
+            }
         });
+        self.original = None;
         self.text.clear();
         self.stream = Some(stream);
         self.updates = Some(updates);
@@ -86,6 +102,15 @@ impl App {
         self.state = Activation::Pressed(0);
         self.status = "Recording".into();
         Ok(())
+    }
+    fn clean_text(&mut self) {
+        let (events, updates) = mpsc::channel();
+        let text = self.text.clone();
+        let dir = self.dir.clone();
+        self.paste = false;
+        self.status = "Cleaning locally...".into();
+        self.updates = Some(updates);
+        std::thread::spawn(move || send_cleanup(&events, &dir, &text));
     }
     fn toggle(&mut self, paste: bool) {
         if self.stream.take().is_some() {
@@ -96,6 +121,12 @@ impl App {
         }
     }
 }
+fn send_cleanup(events: &mpsc::Sender<Update>, dir: &std::path::Path, text: &str) {
+    let result = cleanup::clean(dir, text);
+    let _ = events.send(Update::Original(text.to_owned()));
+    let _ = events.send(Update::Done(result));
+}
+
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         ctx.request_repaint_after(Duration::from_millis(40));
@@ -114,15 +145,31 @@ impl eframe::App for App {
         if self.stream.is_some() && self.start.elapsed() > Duration::from_secs(300) {
             self.toggle(false)
         }
-        while let Some(update) = self.updates.as_ref().and_then(|rx| rx.try_recv().ok()) {
+        while let Some(rx) = &self.updates {
+            let update = match rx.try_recv() {
+                Ok(update) => update,
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Update::Done(Err(anyhow::anyhow!("Worker stopped")))
+                }
+            };
             match update {
                 Update::Preview(s) => self.text = s,
+                Update::Cleaning => self.status = "Cleaning locally...".into(),
+                Update::Original(s) => self.original = Some(s),
                 Update::Done(result) => {
                     self.stream = None;
                     self.state = Activation::Finished;
                     self.updates = None;
                     match result {
-                        Err(e) => self.status = e.to_string(),
+                        Err(e) => {
+                            if let Some(text) = self.original.take() {
+                                self.text = text;
+                                self.status = "Cleanup failed. Original kept.".into();
+                            } else {
+                                self.status = e.to_string();
+                            }
+                        }
                         Ok(s) => {
                             self.text = s;
                             self.status = "Ready".into();
@@ -167,11 +214,30 @@ impl eframe::App for App {
                 {
                     self.toggle(false)
                 }
+                if ui
+                    .add_enabled(
+                        self.updates.is_none() && !self.text.trim().is_empty(),
+                        egui::Button::new("Clean text"),
+                    )
+                    .clicked()
+                {
+                    self.clean_text();
+                }
+                if self.original.is_some()
+                    && self.updates.is_none()
+                    && ui.button("Undo cleanup").clicked()
+                {
+                    self.text = self.original.take().unwrap();
+                }
                 if ui.button("Copy text").clicked() {
                     ctx.copy_text(self.text.clone())
                 }
                 ui.label(&self.status);
             });
+            ui.add_enabled(
+                self.updates.is_none(),
+                egui::Checkbox::new(&mut self.auto_clean, "Clean up after dictation"),
+            );
             if self.shortcut {
                 ui.checkbox(
                     &mut self.insert,
@@ -182,6 +248,7 @@ impl eframe::App for App {
             ui.add_sized(
                 ui.available_size(),
                 egui::TextEdit::multiline(&mut self.text)
+                    .interactive(self.updates.is_none())
                     .hint_text("Your transcript will appear here."),
             );
         });
@@ -208,12 +275,27 @@ fn main() -> eframe::Result {
         worker
             .run(&vec![0.0; audio::RATE])
             .expect("decode one second of silence");
+        let cleaned =
+            cleanup::clean(&dir, "um please move the meeting to friday").expect("offline cleanup");
+        assert!(cleaned.to_lowercase().contains("friday"));
+        if let Some(path) = std::env::args().nth(2) {
+            let pcm = std::fs::read(path)
+                .unwrap()
+                .chunks_exact(2)
+                .map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32768.)
+                .collect::<Vec<_>>();
+            let text = worker.run(&pcm).unwrap();
+            println!("Synthetic speech: {text}");
+            assert!(
+                text.to_lowercase().contains("meeting") || text.to_lowercase().contains("friday")
+            );
+        }
         return Ok(());
     }
     eframe::run_native(
         "Wispr Broke",
         eframe::NativeOptions {
-            viewport: egui::ViewportBuilder::default().with_inner_size([530., 320.]),
+            viewport: egui::ViewportBuilder::default().with_inner_size([640., 380.]),
             ..Default::default()
         },
         Box::new(|_| {
@@ -243,6 +325,8 @@ fn main() -> eframe::Result {
                 status: "Ready".into(),
                 paste: false,
                 insert: false,
+                auto_clean: false,
+                original: None,
             }))
         }),
     )
