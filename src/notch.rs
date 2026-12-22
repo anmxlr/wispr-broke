@@ -45,7 +45,7 @@ pub struct Display {
 }
 
 pub(crate) const WAVEFORM_BARS: usize = crate::audio::SPECTRUM_BANDS;
-const NOTCH_SCALE: f32 = 0.88;
+const NOTCH_SCALE: f32 = 0.704;
 const HEIGHT: f32 = 44.0;
 const COMPACT_WIDTH: f32 = 144.0;
 const COMPACT_HEIGHT: f32 = 44.0;
