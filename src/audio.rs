@@ -128,8 +128,12 @@ fn device(input: bool, id: &str) -> Result<IMMDevice> {
 }
 
 fn device_channels(device: &IMMDevice) -> Result<u16> {
+    let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None)? };
+    mix_channels(&client)
+}
+
+fn mix_channels(client: &IAudioClient) -> Result<u16> {
     unsafe {
-        let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
         let format = client.GetMixFormat()?;
         let channels = (*format).nChannels;
         CoTaskMemFree(Some(format.cast()));
@@ -137,15 +141,16 @@ fn device_channels(device: &IMMDevice) -> Result<u16> {
     }
 }
 
-pub fn feedback(preferences: Preferences, ending: bool) {
-    if !preferences.audio_feedback {
-        return;
-    }
+// Only playback waits for the first cue to finish, even on a very quick tap.
+fn cue_sequence(play: impl Fn(bool) + Send + 'static) -> Sender<()> {
+    let (end, finished) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        if let Err(error) = play_feedback(&preferences, ending) {
-            crate::logging::error(&format!("Audio feedback: {error:#}"));
+        play(false);
+        if finished.recv().is_ok() {
+            play(true);
         }
     });
+    end
 }
 
 // Port of Bean Desktop's default Soft cue in dictation-notch-ui.js (playCue).
@@ -237,12 +242,12 @@ pub fn capture(
     let _com = Com;
     let microphone =
         device(true, &preferences.microphone).context("The selected microphone is unavailable.")?;
-    let channels = device_channels(&microphone)?;
+    let client = unsafe { microphone.Activate::<IAudioClient>(CLSCTX_ALL, None)? };
+    let channels = mix_channels(&client)?;
     ensure!(
         preferences.input_channel <= channels as usize,
         "The selected input channel is unavailable on this microphone."
     );
-    let client = unsafe { microphone.Activate::<IAudioClient>(CLSCTX_ALL, None)? };
     let format = WAVEFORMATEX {
         wFormatTag: 1, // WAVE_FORMAT_PCM
         nChannels: channels,
@@ -272,30 +277,36 @@ pub fn capture(
     if unsafe { WaitForSingleObject(stop.handle(), 0) } == WAIT_OBJECT_0 {
         return Ok(());
     }
-    if preferences.audio_feedback
-        && let Err(error) = play_feedback(preferences, false)
-    {
-        crate::logging::error(&format!("Start sound: {error:#}"));
-    }
-    let mut mute = muting::start(preferences.mute_while_recording)?;
+    // Start WASAPI first. Neither cue playback nor Windows session enumeration
+    // may block the capture thread while the opening words arrive.
     unsafe { client.Start()? };
-    let result = record_packets(
-        &capture,
-        stop,
-        &ready,
-        &output,
-        &mut on_spectrum,
-        (channels as usize, preferences.input_channel),
-        mute.as_mut(),
-    );
-    // Signal end of input before WASAPI shutdown and restoring other audio sessions.
-    // The recognition thread still checks our return value before delivering text.
-    drop(output);
-    let stop_result = unsafe { client.Stop() };
-    drop(mute);
-    feedback(preferences.clone(), true);
+    let end_cue = (preferences.audio_feedback && preferences.volume > 0).then(|| {
+        let preferences = preferences.clone();
+        cue_sequence(move |ending| {
+            if let Err(error) = play_feedback(&preferences, ending) {
+                crate::logging::error(&format!("Audio feedback: {error:#}"));
+            }
+        })
+    });
+    let result = muting::while_recording(preferences.mute_while_recording, || {
+        let result = record_packets(
+            &capture,
+            stop,
+            &ready,
+            &output,
+            &mut on_spectrum,
+            (channels as usize, preferences.input_channel),
+        );
+        // Final recognition can start while Windows restores the audio sessions.
+        drop(output);
+        let stopped = unsafe { client.Stop() };
+        result.and(stopped.map_err(Into::into))
+    });
+    if let Some(end) = end_cue {
+        let _ = end.send(());
+    }
     on_finish();
-    result.and(stop_result.map_err(Into::into))
+    result
 }
 
 fn record_packets(
@@ -305,7 +316,6 @@ fn record_packets(
     output: &Sender<AudioPacket>,
     on_spectrum: &mut impl FnMut(Spectrum),
     (channels, channel): (usize, usize),
-    mut mute: Option<&mut muting::Mute>,
 ) -> Result<()> {
     let mut pending = Vec::with_capacity(CHUNK);
     let mut total = 0;
@@ -313,9 +323,6 @@ fn record_packets(
     let mut silence = silence::SilenceTimeout::default();
     let started = Instant::now();
     loop {
-        if let Some(mute) = mute.as_mut() {
-            mute.apply_new_sessions();
-        }
         let wait =
             unsafe { WaitForMultipleObjects(&[stop.handle(), ready.handle()], false, 2_000) };
         ensure!(
@@ -327,9 +334,6 @@ fn record_packets(
             "Microphone wait failed."
         );
         let stopping = wait == WAIT_OBJECT_0;
-        if let Some(mute) = mute.as_mut() {
-            mute.apply_new_sessions();
-        }
         while total < LIMIT && unsafe { capture.GetNextPacketSize()? } != 0 {
             let mut data = std::ptr::null_mut();
             let mut count = 0;
@@ -402,6 +406,24 @@ mod feedback_tests {
                     )
                 });
         sine.hypot(cosine)
+    }
+
+    #[test]
+    fn capture_can_finish_while_start_cue_is_still_playing() {
+        use std::{sync::mpsc, time::Duration};
+        let (events, heard) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        let end = cue_sequence(move |ending| {
+            events.send(ending).unwrap();
+            if !ending {
+                wait.recv_timeout(Duration::from_secs(2)).unwrap();
+            }
+        });
+        assert!(!heard.recv_timeout(Duration::from_secs(2)).unwrap());
+        end.send(()).unwrap();
+        assert!(heard.try_recv().is_err());
+        release.send(()).unwrap();
+        assert!(heard.recv_timeout(Duration::from_secs(2)).unwrap());
     }
 
     #[test]

@@ -1297,11 +1297,6 @@ fn begin_session(
         cleanup: cleanup_service,
         preferences,
     } = config;
-    // After an idle unload, overlap cleanup startup with recording and recognition.
-    if let Some(config) = &enhancer {
-        cleanup_service.warm(config.clone());
-    }
-    let editable = target.map(|_| desktop::probe_editable_focus());
     let stop = Arc::new(audio::Event::new()?);
     let (audio_tx, audio_rx) = mpsc::channel();
     let event_window = window.0 as usize;
@@ -1322,6 +1317,11 @@ fn begin_session(
                 || post(event_window, &capture_notify, id, Update::RecordingEnded),
             )
         })?;
+    // After an idle unload, overlap cleanup startup with recording and recognition.
+    if let Some(config) = &enhancer {
+        cleanup_service.warm(config.clone());
+    }
+    let editable = target.map(|_| desktop::probe_editable_focus());
     let speech = thread::Builder::new()
         .name("dictation-recognition".into())
         .spawn(move || {

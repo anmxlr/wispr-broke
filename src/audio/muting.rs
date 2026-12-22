@@ -12,8 +12,8 @@ use windows::{
     core::{Interface, implement},
 };
 
-// SAFETY: session notifications and capture run in the same multithreaded COM apartment.
-// Transfer only the retained reference; all volume operations run on the capture thread.
+// SAFETY: session notifications and the mute worker run in the same multithreaded COM apartment.
+// Transfer only the retained reference; all volume operations run on the mute thread.
 struct MtaSession(IAudioSessionControl);
 unsafe impl Send for MtaSession {}
 
@@ -89,6 +89,33 @@ impl Drop for Mute {
             }
         }
     }
+}
+
+pub(super) fn while_recording<T>(enabled: bool, record: impl FnOnce() -> T) -> T {
+    if !enabled {
+        return record();
+    }
+    std::thread::scope(|scope| {
+        let (done, stop) = mpsc::channel::<()>();
+        scope.spawn(move || {
+            let mut mute = match start(true) {
+                Ok(Some(mute)) => mute,
+                Ok(None) => return,
+                Err(error) => {
+                    crate::logging::error(&format!("Mute other apps: {error:#}"));
+                    return;
+                }
+            };
+            while let Err(mpsc::RecvTimeoutError::Timeout) =
+                stop.recv_timeout(std::time::Duration::from_millis(10))
+            {
+                mute.apply_new_sessions();
+            }
+        });
+        let result = record();
+        drop(done);
+        result
+    })
 }
 
 pub(super) fn start(enabled: bool) -> Result<Option<Mute>> {
