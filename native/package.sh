@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+case "$(uname -m)" in
+  arm64|aarch64) arch=arm64 ;;
+  x86_64) arch=x64 ;;
+  *) exit 1 ;;
+esac
 mkdir -p out
 if [[ $(uname) == Darwin ]]; then
   app="out/Wispr Broke.app"
@@ -53,8 +58,8 @@ if [[ $(uname) == Darwin ]]; then
   codesign --force --sign - "$app"
   codesign --verify --deep --strict "$app"
   "$bin/wispr-broke" --smoke-test "$@"
-  ditto -c -k --keepParent "$app" wispr-broke-macos-arm64.zip
+  ditto -c -k --keepParent "$app" wispr-broke-macos-${arch}.zip
 else
   "$bin/wispr-broke" --smoke-test "$@"
-  tar czf wispr-broke-linux-x64.tar.gz -C out wispr-broke
+  tar czf wispr-broke-linux-${arch}.tar.gz -C out wispr-broke
 fi

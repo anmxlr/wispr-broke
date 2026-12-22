@@ -1,0 +1,48 @@
+name: Additional native architectures
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  speech:
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      TRANSCRIBE_CMAKE_ARGS: -DGGML_NATIVE=OFF
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: cargo test --locked --release
+      - run: cargo build --locked --release
+      - run: ./target/release/wispr-broke-stt-worker --print-defaults | python3 -m json.tool
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxdo-dev libxkbcommon-dev espeak-ng ffmpeg
+      - run: cargo test --release --locked
+        working-directory: native
+      - run: cargo build --release --locked
+        working-directory: native
+      - run: bash ../native/build-cleanup.sh
+      - name: Verify bundled transcription and cleanup
+        run: |
+          if [[ "$(uname)" == Darwin ]]; then
+            say -o speech.aiff "Please move our meeting to Friday afternoon."
+            afconvert -f WAVE -d LEI16@16000 -c 1 speech.aiff speech.wav
+          else
+            espeak-ng -s 145 -w input.wav "Please move our meeting to Friday afternoon."
+            ffmpeg -loglevel error -i input.wav -ar 16000 -ac 1 speech.wav
+          fi
+          python3 -c 'import wave; f=wave.open("speech.wav"); open("speech.pcm","wb").write(f.readframes(f.getnframes()))'
+          bash ../native/package.sh "$PWD/speech.pcm"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: desktop-${{ matrix.os }}
+          path: wispr-broke-*
+          if-no-files-found: error
