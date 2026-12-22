@@ -129,14 +129,108 @@ struct Ready {
     key: String,
 }
 
+// Keep one line per request: a blank line is a model stop sequence.
+// Reserve room for the generated text in the server's 2048-token context.
+const CHUNK_BYTES: usize = 768;
+const RETRY_BYTES: usize = 240;
+
+#[derive(Debug)]
+struct Rejected(&'static str);
+
+impl std::fmt::Display for Rejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for Rejected {}
+
+fn next_piece(text: &str, retry: bool) -> &str {
+    let limit = if retry { RETRY_BYTES } else { CHUNK_BYTES };
+    let head = &text[..text.floor_char_boundary(limit.min(text.len()))];
+    let line = head.split(['\r', '\n']).next().unwrap_or_default();
+    if retry {
+        // Similar sentences in lists can be collapsed into one by the model.
+        if let Some((i, _)) = line.char_indices().find(|&(i, ch)| {
+            ch.is_whitespace() && line[..i].ends_with(['.', '?', '!', ';', '\u{0964}'])
+        }) {
+            return &line[..i];
+        }
+    }
+    if line.len() < head.len() || text.len() <= limit {
+        return line.trim_end();
+    }
+    let end = line
+        .char_indices()
+        .rev()
+        .filter(|(i, ch)| *i > 0 && ch.is_whitespace())
+        .map(|(i, _)| i)
+        .find(|&i| i >= limit / 3 && line[..i].ends_with(['.', '?', '!', ';', '\u{0964}']))
+        .or_else(|| line.rfind(char::is_whitespace));
+    // Don't cut a URL or identifier in half.
+    let end = end
+        .or_else(|| text.find(char::is_whitespace))
+        .unwrap_or(text.len());
+    text[..end].trim_end()
+}
+
+fn rewrite(
+    raw: &str,
+    mut preview: impl FnMut(&str),
+    mut generate: impl FnMut(&str, bool, &mut dyn FnMut(&str)) -> Result<String>,
+) -> Result<String> {
+    let mut output = String::with_capacity(raw.len());
+    let mut rest = raw;
+    let mut retry_left: usize = 0;
+    while !rest.is_empty() {
+        let trimmed = rest.trim_start();
+        let spaces = rest.len() - trimmed.len();
+        output.push_str(&rest[..spaces]);
+        rest = trimmed;
+        retry_left = retry_left.saturating_sub(spaces);
+        if rest.is_empty() {
+            break;
+        }
+        let retry = retry_left > 0;
+        let pending = if retry { &rest[..retry_left] } else { rest };
+        let piece = next_piece(pending, retry);
+        if piece.len() > CHUNK_BYTES || !piece.contains(char::is_alphanumeric) {
+            output.push_str(piece);
+        } else {
+            let result = generate(piece, retry, &mut |partial| {
+                if output.is_empty() {
+                    preview(partial);
+                } else {
+                    preview(&format!("{output}{partial}"));
+                }
+            });
+            match result {
+                Ok(cleaned) => output.push_str(&cleaned),
+                Err(err) if !retry && err.is::<Rejected>() => {
+                    retry_left = piece.len();
+                    continue;
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        rest = &rest[piece.len()..];
+        retry_left = retry_left.saturating_sub(piece.len());
+    }
+    ensure!(!output.trim().is_empty(), "No text available");
+    preview(&output);
+    Ok(output)
+}
+
 impl Ready {
     fn run(&mut self, raw: &str, mut preview: impl FnMut(&str)) -> Result<String> {
-        self.generate(raw, &mut preview, || false)
+        rewrite(raw, &mut preview, |part, retry, publish| {
+            self.generate(part, retry, publish, || false)
+        })
     }
 
     fn generate(
         &mut self,
         raw: &str,
+        retry: bool,
         mut preview: impl FnMut(&str),
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<String> {
@@ -144,8 +238,8 @@ impl Ready {
             "prompt": self.prompt_format.format(raw),
             "stream": true,
             "cache_prompt": false,
-            "temperature": 0.1,
-            "repeat_penalty": 1.15,
+            "temperature": if retry { 0.0 } else { 0.1 },
+            "repeat_penalty": if retry { 1.0 } else { 1.15 },
             "n_predict": 512,
             "stop": STOP_TOKENS,
         }))?;
@@ -175,9 +269,7 @@ impl Ready {
             status == 200,
             "The local enhancement engine returned HTTP {status}."
         );
-        let cleaned = stream.finish(raw)?;
-        preview(&cleaned);
-        Ok(cleaned)
+        stream.finish(raw)
     }
 }
 
@@ -201,7 +293,11 @@ impl Lookahead {
         }
         *slot = None;
         // Bound speculative work on long recordings.
-        if raw.trim().is_empty() || raw.len() > 512 {
+        if raw.trim().is_empty()
+            || raw.len() > 512
+            || raw != raw.trim()
+            || raw.contains(['\r', '\n'])
+        {
             return;
         }
         let (confirm, gate) = mpsc::channel::<PreviewCallback>();
@@ -225,6 +321,7 @@ impl Lookahead {
             let callback = std::cell::RefCell::new(confirmed);
             let res = ready.generate(
                 &input,
+                false,
                 |text| {
                     if let Some(preview) = callback.borrow_mut().as_mut() {
                         preview(text);
@@ -333,9 +430,20 @@ impl Service {
             .send(Box::new(move |cached| {
                 let result =
                     prepare(cached, &enhancer).and_then(|ready| ready.run(&raw, &mut preview));
-                if result.is_err() {
-                    *cached = None;
-                }
+                // A rejected completion is a content problem. Keep the warm
+                // server. A broken connection gets one fresh process instead.
+                let result = match result {
+                    Err(err) if cached.is_some() && !err.is::<Rejected>() => {
+                        *cached = None;
+                        let recovered =
+                            prepare(cached, &enhancer).and_then(|ready| ready.run(&raw, preview));
+                        if recovered.as_ref().is_err_and(|err| !err.is::<Rejected>()) {
+                            *cached = None;
+                        }
+                        recovered
+                    }
+                    result => result,
+                };
                 let _ = sender.send(result);
             }))
             .map_err(|_| anyhow::anyhow!("Cleanup service stopped."))?;
@@ -380,7 +488,7 @@ impl CompletionStream {
                         event["stop_type"] != "limit"
                             && event["stopped_limit"] != true
                             && event["truncated"] != true,
-                        "The enhancement was cut short."
+                        Rejected("The enhancement was cut short.")
                     );
                     let content = event["content"]
                         .as_str()
@@ -399,7 +507,8 @@ impl CompletionStream {
 
     fn finish(self, raw: &str) -> Result<String> {
         ensure!(self.stopped, "The local cleanup stream ended early.");
-        usable_reply(raw, &self.reply).context("The local model returned an unusable rewrite.")
+        usable_reply(raw, &self.reply)
+            .context(Rejected("The local model returned an unusable rewrite."))
     }
 }
 
@@ -538,6 +647,157 @@ fn request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retry_preserves_layout_and_completed_lines() {
+        let raw = "  first line  \r\n\r\n\tsecond line\n";
+        let mut calls = Vec::new();
+        let mut previews = Vec::new();
+        let text = rewrite(
+            raw,
+            |s| previews.push(s.to_owned()),
+            |part, retry, send| {
+                calls.push((part.to_owned(), retry));
+                if part == "second line" && !retry {
+                    return Err(Rejected("empty").into());
+                }
+                let cleaned = part.to_uppercase();
+                send(&cleaned);
+                Ok(cleaned)
+            },
+        )
+        .unwrap();
+        assert_eq!(text, raw.to_uppercase());
+        assert_eq!(calls.len(), 3);
+        assert_eq!(calls[2], ("second line".to_owned(), true));
+        assert_eq!(previews.last(), Some(&text));
+    }
+
+    #[test]
+    fn recovery_splits_long_unicode_input_without_losing_text() {
+        let raw = "hello \u{0928}\u{092e}\u{0938}\u{094d}\u{0924}\u{0947} world.  ".repeat(150);
+        let mut retries = 0;
+        let text = rewrite(
+            &raw,
+            |_| {},
+            |part, retry, _| {
+                assert!(!part.is_empty() && part.len() <= CHUNK_BYTES);
+                if !retry {
+                    return Err(Rejected("limit").into());
+                }
+                retries += 1;
+                assert!(part.len() <= RETRY_BYTES);
+                Ok(part.to_owned())
+            },
+        )
+        .unwrap();
+        assert_eq!(text, raw);
+        assert!(retries > 4);
+    }
+
+    #[test]
+    fn retry_separates_even_short_numbered_sentences() {
+        let raw = "Review item 1. Review item 2. Review item 3.";
+        let result = rewrite(
+            raw,
+            |_| {},
+            |part, retry, _| {
+                if !retry {
+                    return Err(Rejected("condensed").into());
+                }
+                assert_eq!(part.matches("Review").count(), 1);
+                Ok(part.to_owned())
+            },
+        )
+        .unwrap();
+        assert_eq!(result, raw);
+    }
+
+    #[test]
+    fn repeated_rejection_never_returns_partial_text() {
+        let mut calls = 0;
+        let result = rewrite(
+            "first\nsecond",
+            |_| {},
+            |part, _, _| {
+                calls += 1;
+                if part == "first" {
+                    return Ok("First.".into());
+                }
+                let stream = CompletionStream {
+                    stopped: true,
+                    ..Default::default()
+                };
+                stream.finish(part)
+            },
+        );
+        assert!(result.unwrap_err().is::<Rejected>());
+        assert_eq!(calls, 3);
+    }
+
+    #[test]
+    #[ignore = "Requires the locally configured cleanup model and llama-server"]
+    fn local_cleanup_paragraphs_and_long_selection() {
+        let settings = crate::settings::Settings::load().unwrap();
+        let mut ready = Enhancer {
+            model: settings.enhancer_model,
+            server: settings.llama_server,
+        }
+        .start()
+        .unwrap();
+        let raw = "  um please move the meeting to friday\r\n\r\n\tand send a copy to alex  \n";
+        let cleaned = ready.run(raw, |_| {}).unwrap();
+        assert!(
+            cleaned.starts_with("  ")
+                && cleaned.contains("\r\n\r\n\t")
+                && cleaned.ends_with("  \n")
+        );
+        assert!(cleaned.to_lowercase().contains("friday"));
+        assert!(cleaned.to_lowercase().contains("alex"));
+        let long = (1..=35)
+            .map(|n| format!("Please review item {n} before the next planning meeting. "))
+            .collect::<String>();
+        let cleaned = ready.run(&long, |_| {}).unwrap();
+        assert!(cleaned.contains("35"), "{cleaned}");
+    }
+
+    #[test]
+    #[ignore = "Requires the locally configured cleanup model and llama-server"]
+    fn local_cleanup_recovers_broken_connection() {
+        let settings = crate::settings::Settings::load().unwrap();
+        let enhancer = Enhancer {
+            model: settings.enhancer_model,
+            server: settings.llama_server,
+        };
+        let service = Service::start().unwrap();
+        service.warm(enhancer.clone());
+        let (tx, rx) = mpsc::channel();
+        service
+            .tasks
+            .send(Box::new(move |cached| {
+                let ready = &mut cached.as_mut().unwrap().1;
+                ready.port = 0;
+                tx.send(ready.server.0.id()).unwrap();
+            }))
+            .unwrap();
+        let old = rx.recv().unwrap();
+        let cleaned = service
+            .run(
+                enhancer,
+                "please schedule our call on friday".into(),
+                |_| {},
+            )
+            .unwrap();
+        assert!(cleaned.to_lowercase().contains("friday"));
+        let (tx, rx) = mpsc::channel();
+        service
+            .tasks
+            .send(Box::new(move |cached| {
+                tx.send(cached.as_ref().unwrap().1.server.0.id()).unwrap();
+            }))
+            .unwrap();
+        assert_ne!(old, rx.recv().unwrap());
+    }
 
     #[test]
     fn speculative_cleanup_only_accepts_an_exact_match_once() {
