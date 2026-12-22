@@ -107,11 +107,12 @@ pub fn run(smoke: bool, preserve_focus: bool) -> Result<()> {
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::clone(&backend))
         .setup(move |app| {
-            if preserve_focus
-                && !smoke
-                && let Some(window) = app.get_webview_window("settings")
-            {
-                show_without_activation(HWND(window.hwnd()?.0));
+            if let Some(window) = app.get_webview_window("settings") {
+                let hwnd = HWND(window.hwnd()?.0);
+                crate::app_icon::attach(&window, hwnd);
+                if preserve_focus && !smoke {
+                    show_without_activation(hwnd);
+                }
             }
             if smoke {
                 let handle = app.handle().clone();

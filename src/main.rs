@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod activation;
+mod app_icon;
 mod audio;
 mod child;
 mod data_dir;
@@ -65,7 +66,6 @@ pub(crate) const SETTINGS_SHORTCUT_CAPTURE: u32 = WM_APP + 7;
 
 struct Assets {
     worker: PathBuf,
-    icon: Option<PathBuf>,
 }
 
 impl Assets {
@@ -82,16 +82,7 @@ impl Assets {
                 .find(|worker| worker.is_file())
                 .context("The Wispr Broke speech worker is missing. See the repository README.")?
         };
-        let icon = [exe.with_file_name("wispr-broke.ico")]
-            .into_iter()
-            .chain(
-                exe.ancestors()
-                    .skip(1)
-                    .take(3)
-                    .map(|folder| folder.join("icons/icon.ico")),
-            )
-            .find(|icon| icon.is_file());
-        Ok(Self { worker, icon })
+        Ok(Self { worker })
     }
 }
 
@@ -583,10 +574,8 @@ impl App {
     fn update_tray(&mut self) -> Result<()> {
         if self.settings.preferences.show_tray_icon {
             if self.tray.is_none() {
-                self.tray = Some(
-                    Tray::add(self.window, self.assets.icon.as_deref())
-                        .inspect_err(|_| self.retry_registration())?,
-                );
+                self.tray =
+                    Some(Tray::add(self.window).inspect_err(|_| self.retry_registration())?);
             }
         } else {
             self.tray = None;
@@ -1237,23 +1226,9 @@ impl Drop for Instance {
 struct Tray(NOTIFYICONDATAW, Option<HICON>);
 
 impl Tray {
-    fn add(window: HWND, file: Option<&Path>) -> Result<Self> {
-        use std::os::windows::ffi::OsStrExt;
-        let custom = file.and_then(|path| {
-            let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-            unsafe {
-                LoadImageW(
-                    None,
-                    windows::core::PCWSTR::from_raw(wide.as_ptr()),
-                    IMAGE_ICON,
-                    GetSystemMetrics(SM_CXSMICON),
-                    GetSystemMetrics(SM_CYSMICON),
-                    LR_LOADFROMFILE,
-                )
-                .ok()
-                .map(|icon| HICON(icon.0))
-            }
-        });
+    fn add(window: HWND) -> Result<Self> {
+        let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() };
+        let custom = app_icon::load(dpi, SM_CXSMICON).ok();
         let image = match custom {
             Some(icon) => icon,
             None => unsafe { LoadIconW(None, IDI_APPLICATION)? },
