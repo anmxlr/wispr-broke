@@ -28,17 +28,7 @@ struct Release {
     digest: String,
 }
 
-fn version(s: &str) -> Result<[u32; 3]> {
-    let mut parts = s.split('.');
-    let mut result = [0; 3];
-    for n in &mut result {
-        let part = parts.next().context("Incomplete release version.")?;
-        *n = part.parse().context("Invalid release version.")?;
-        ensure!(part == n.to_string(), "Invalid release version.");
-    }
-    ensure!(parts.next().is_none(), "Invalid release version.");
-    Ok(result)
-}
+use crate::update_version::version;
 
 impl Release {
     fn name(&self) -> String {
@@ -252,27 +242,169 @@ impl Updater {
         Ok(())
     }
 
-    pub fn install(&self, root: &Path) -> Result<()> {
+    pub fn install(
+        &self,
+        root: &Path,
+        window: windows::Win32::Foundation::HWND,
+        owner: usize,
+    ) -> Result<()> {
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
         let state = self
             .release
             .try_lock()
             .map_err(|_| anyhow::anyhow!("An update is in progress."))?;
         let release = state.as_ref().context("Check for updates first.")?;
-        let path = root.join("updates").join(CACHE);
-        let _verified = release.verify(&path)?;
-        system("msiexec.exe")?
-            .arg("/i")
-            .arg(&path)
-            .arg("/norestart")
+        let dir = root.join("updates");
+        let _verified = release.verify(&dir.join(CACHE))?;
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(window, Some(&mut pid)) };
+        ensure!(pid != 0, "Could not locate the running app.");
+        // Run outside Program Files so MSI can replace both desktop processes.
+        let helper = dir.join("wispr-update.exe");
+        fs::copy(std::env::current_exe()?, &helper)?;
+        let mut child = Command::new(&helper)
+            .current_dir(&dir)
+            .arg("--apply-update")
+            .stdin(Stdio::piped())
+            .creation_flags(CREATE_NO_WINDOW.0)
             .spawn()
-            .context("Could not start Windows Installer.")?;
-        Ok(())
+            .context("Could not start the update helper.")?;
+        let input = child.stdin.take().context("Update handoff failed.")?;
+        serde_json::to_writer(
+            input,
+            &(pid, owner, &release.digest, std::env::current_exe()?),
+        )?;
+        // On a successful handoff the tray process closes Settings. If it
+        // refuses, keep the retry action available in this window.
+        child.wait()?;
+        bail!("Update interrupted. Finish any dictation and retry.")
     }
+}
+
+fn install_result(code: u32) -> Result<bool> {
+    match code {
+        0 => Ok(false),
+        3010 => Ok(true),
+        1602 | 1223 => bail!("Installation cancelled."),
+        1618 => bail!("Another installation is running. Try again once it finishes."),
+        _ => bail!("Windows could not install the update (code {code})."),
+    }
+}
+
+fn quiet_install(path: &Path) -> Result<bool> {
+    use windows::{
+        Win32::{
+            Foundation::{CloseHandle, WAIT_OBJECT_0},
+            System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+            UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
+        },
+        core::{HSTRING, PCWSTR, w},
+    };
+    let installer = HSTRING::from(system("msiexec.exe")?.get_program());
+    let args = HSTRING::from(format!(
+        r#"/i "{}" /qn /norestart"#,
+        path.to_str().context("Invalid installer path.")?
+    ));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: w!("runas"),
+        lpFile: PCWSTR(installer.as_ptr()),
+        lpParameters: PCWSTR(args.as_ptr()),
+        nShow: 1,
+        ..Default::default()
+    };
+    unsafe {
+        ShellExecuteExW(&mut info).context("Windows did not approve the installation.")?;
+        let process = info.hProcess;
+        ensure!(!process.is_invalid(), "Windows Installer did not start.");
+        let wait = WaitForSingleObject(process, INFINITE);
+        let mut code = 0;
+        let result = GetExitCodeProcess(process, &mut code);
+        let _ = CloseHandle(process);
+        ensure!(
+            wait == WAIT_OBJECT_0,
+            "Could not wait for Windows Installer."
+        );
+        result?;
+        install_result(code)
+    }
+}
+
+pub fn apply() -> Result<()> {
+    use windows::Win32::{
+        Foundation::{CloseHandle, LPARAM, WAIT_OBJECT_0, WPARAM},
+        System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
+        UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId, PostMessageW},
+    };
+    use windows::core::w;
+    let (pid, owner, digest, original): (u32, usize, String, PathBuf) =
+        serde_json::from_reader(std::io::stdin().lock().take(8192))?;
+    // Never accept an installer digest solely from the helper command or stdin.
+    let release = latest(env!("CARGO_PKG_VERSION"))?.context("No stable update found.")?;
+    ensure!(
+        release.digest == digest,
+        "Release changed. Check for updates again."
+    );
+    let path = std::env::current_exe()?.with_file_name(CACHE);
+    let verified = release.verify(&path)?;
+    let window = unsafe { FindWindowW(w!("WisprBroke.NativeNotch"), None)? };
+    let mut actual = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&mut actual)) };
+    ensure!(
+        actual == pid,
+        "The running app changed. Try updating again."
+    );
+    unsafe {
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, false, pid)?;
+        let sent = PostMessageW(window, crate::INSTALL_STARTED, WPARAM(owner), LPARAM(0));
+        let exited = sent.is_ok() && WaitForSingleObject(process, 15000) == WAIT_OBJECT_0;
+        let _ = CloseHandle(process);
+        ensure!(
+            exited,
+            "Wispr Broke is busy. Finish dictation and try updating again."
+        );
+    }
+    let result = quiet_install(&path);
+    drop(verified);
+    if result.is_ok() {
+        let _ = fs::remove_file(&path);
+    }
+    let installed =
+        PathBuf::from(std::env::var_os("ProgramFiles").context("Program Files unavailable.")?)
+            .join("Wispr Broke")
+            .join("wispr-broke.exe");
+    let target = match result {
+        Ok(true) => {
+            crate::notch::message("Update installed. Restart Windows when convenient to finish.");
+            return Ok(());
+        }
+        Ok(false) => installed,
+        Err(error) => {
+            crate::notch::message(&format!("{error:#}"));
+            original
+        }
+    };
+    Command::new(&target)
+        .current_dir(target.parent().context("Missing app directory.")?)
+        .arg("--settings")
+        .spawn()
+        .context("Open Wispr Broke again from Start.")?;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installer_results_do_not_force_a_reboot() {
+        assert!(!install_result(0).unwrap());
+        assert!(install_result(3010).unwrap());
+        for code in [1602, 1223, 1618, 1603] {
+            assert!(install_result(code).is_err());
+        }
+    }
 
     fn fixture() -> Value {
         json!({"tag_name":"v0.10.0","draft":false,"prerelease":false,"assets":[{

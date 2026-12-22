@@ -214,10 +214,7 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
                 !unsafe { IsWindowVisible(window) }.as_bool(),
                 "Wait for the dictation notch to close before installing."
             );
-            backend.updater.install(&settings.root)?;
-            unsafe {
-                PostMessageW(window, crate::INSTALL_STARTED, WPARAM(owner), LPARAM(0))?;
-            }
+            backend.updater.install(&settings.root, window, owner)?;
             Ok(Value::Null)
         }
         "shortcut_capture" => {

@@ -21,6 +21,7 @@ mod settings;
 mod settings_app;
 mod shortcut_input;
 mod snippets;
+mod update_version;
 mod updater;
 
 use activation::Activation;
@@ -183,6 +184,12 @@ fn main() {
         )
     });
     let result = (|| {
+        if command
+            .as_deref()
+            .is_some_and(|arg| arg == "--apply-update")
+        {
+            return updater::apply();
+        }
         if command
             .as_deref()
             .is_some_and(|arg| arg == "--settings-webview" || arg == "--check-settings")
