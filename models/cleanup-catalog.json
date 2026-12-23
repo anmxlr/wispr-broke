@@ -99,6 +99,25 @@
           ]
         }
       ]
+    },
+    {
+      "id": "wisprbroke-qwen3-0-6b-15dae81baf618ee4",
+      "repository": "anmxlr/wisprbroke-qwen3-0.6B",
+      "revision": "244608e98fab3923fdb1cb852a0a8f48605a80d2",
+      "name": "wisprbroke-Qwen3-0.6B",
+      "description": "Better accuracy",
+      "defaultQuant": "Q8_0",
+      "license": "apache-2.0",
+      "files": [
+        {
+          "quant": "Q8_0",
+          "filename": "wb-wisprbroke-qwen3-0-6b-15dae81baf618ee4.gguf",
+          "size": 639447200,
+          "sha256": "15dae81baf618ee400c73be49987d2f1a2c9148a04a8f92df755c95a4b1ac2d5",
+          "url": "https://huggingface.co/anmxlr/wisprbroke-qwen3-0.6B/resolve/244608e98fab3923fdb1cb852a0a8f48605a80d2/model_Q8_0.gguf"
+        }
+      ],
+      "promptFormat": "chatml"
     }
   ]
 }
