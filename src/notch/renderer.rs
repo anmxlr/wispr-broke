@@ -1,5 +1,6 @@
 use super::{MUTED, Phase, Preview, Scroll, WHITE};
 use anyhow::{Result, ensure};
+use std::time::{Duration, Instant};
 use std::{collections::HashMap, mem::size_of, ptr, slice};
 use windows::{
     Win32::{
@@ -31,7 +32,38 @@ struct Label {
     layout: IDWriteTextLayout,
 }
 
+const FADE: Duration = Duration::from_millis(125);
+
+struct WordFade {
+    index: usize,
+    start: Instant,
+    brush: ID2D1SolidColorBrush,
+    pending: bool,
+    x: f32,
+}
+
+fn word_starts(source: &Preview) -> Vec<usize> {
+    let mut starts = Vec::new();
+    let mut space = true;
+    let mut offset = 0;
+    for ch in source.settled.chars().chain(source.pending.chars()) {
+        if space && !ch.is_whitespace() {
+            starts.push(offset);
+        }
+        space = ch.is_whitespace();
+        offset += ch.len_utf16();
+    }
+    starts
+}
+
+fn fade_progress(start: Instant, now: Instant) -> f32 {
+    let t = (now.saturating_duration_since(start).as_secs_f32() / FADE.as_secs_f32()).min(1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 struct Transcript {
+    words: usize,
+    fades: Vec<WordFade>,
     source: Preview,
     scale: u32,
     layout: IDWriteTextLayout,
@@ -285,6 +317,15 @@ impl Canvas {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub(super) fn settle_words(&mut self) {
+        if let Some(preview) = &mut self.transcript {
+            for word in &mut preview.fades {
+                word.start -= Duration::from_secs(1);
+            }
+        }
+    }
+
     pub(super) fn preview(
         &mut self,
         preview: &Preview,
@@ -293,7 +334,8 @@ impl Canvas {
         scale: f32,
         scroll: &mut Scroll,
     ) {
-        if let Err(error) = self.draw_preview(preview, edges, phase, scale, scroll) {
+        if let Err(error) = self.draw_preview(preview, edges, phase, scale, scroll, Instant::now())
+        {
             self.error = Some(error);
         }
     }
@@ -305,6 +347,7 @@ impl Canvas {
         phase: Phase,
         scale: f32,
         scroll: &mut Scroll,
+        now: Instant,
     ) -> Result<()> {
         let (left, right) = (start * scale, end * scale);
         if left >= right {
@@ -360,7 +403,62 @@ impl Canvas {
                     )?;
                 }
             }
+            let mut fades = Vec::new();
+            let starts = word_starts(source);
+            if phase == Phase::Listening {
+                let previous = self.transcript.as_ref();
+                let old_count = previous.map_or(0, |t| t.words);
+                // Limit brush allocations on very long first results and snippet expansions.
+                let tail = starts.len().saturating_sub(12);
+                let added = starts.len().saturating_sub(old_count.max(tail));
+                let latest = previous
+                    .and_then(|t| t.fades.last())
+                    .map_or(now, |f| f.start.max(now));
+                let budget = 0.18 - latest.duration_since(now).as_secs_f32().min(0.18);
+                // Spread a burst over at most 180 ms. Never restart a fade when
+                // recognition revises a word or promotes pending text to settled.
+                let step = (budget / added.saturating_sub(1).max(1) as f32).min(0.05);
+                let first = previous
+                    .and_then(|t| t.fades.first())
+                    .map_or(old_count, |f| f.index);
+                for (index, &start) in starts.iter().enumerate().skip(first.max(tail)) {
+                    let at = if index < old_count {
+                        let Some(old) =
+                            previous.and_then(|t| t.fades.iter().find(|f| f.index == index))
+                        else {
+                            continue;
+                        };
+                        if now.saturating_duration_since(old.start) >= FADE {
+                            continue;
+                        }
+                        old.start
+                    } else {
+                        latest
+                            + Duration::from_secs_f32(step * (index - old_count.max(tail)) as f32)
+                    };
+                    let end = starts.get(index + 1).copied().unwrap_or(units.len());
+                    let brush = unsafe { self.target.CreateSolidColorBrush(&gray(255), None)? };
+                    unsafe {
+                        layout.SetDrawingEffect(
+                            &brush,
+                            DWRITE_TEXT_RANGE {
+                                startPosition: start as u32,
+                                length: (end - start) as u32,
+                            },
+                        )?;
+                    }
+                    fades.push(WordFade {
+                        index,
+                        start: at,
+                        brush,
+                        pending: start >= boundary,
+                        x: position(start)?,
+                    });
+                }
+            }
             self.transcript = Some(Transcript {
+                words: starts.len(),
+                fades,
                 source: source.clone(),
                 scale: scale.to_bits(),
                 layout,
@@ -373,10 +471,25 @@ impl Canvas {
             .as_ref()
             .expect("prepared transcript layout");
         let max = right - left;
+        scroll.revealing = phase == Phase::Listening
+            && cached
+                .fades
+                .iter()
+                .any(|f| now.saturating_duration_since(f.start) < FADE);
         if phase == Phase::Cleaning {
             scroll.retarget((cached.settled_width - max * 0.72).max(0.0));
         } else if scroll.opening.is_none() {
-            scroll.track_text(cached.width, max);
+            // Avoid scrolling through empty space ahead of words still waiting to appear.
+            let visible = if scroll.revealing {
+                cached
+                    .fades
+                    .iter()
+                    .find(|f| f.start > now)
+                    .map_or(cached.width, |f| f.x)
+            } else {
+                cached.width
+            };
+            scroll.track_text(visible, max);
         }
         let offset = scroll.follow();
         let (primary, secondary) = match phase {
@@ -393,6 +506,17 @@ impl Canvas {
                 .SetColor(&gray(((primary.0 & 255) as f32 * alpha) as u8));
             self.pending
                 .SetColor(&gray(((secondary.0 & 255) as f32 * alpha) as u8));
+            for word in &cached.fades {
+                let color = if word.pending { secondary } else { primary };
+                let opacity = if scroll.revealing {
+                    fade_progress(word.start, now)
+                } else {
+                    1.0
+                };
+                word.brush
+                    .SetColor(&gray(((color.0 & 255) as f32 * alpha) as u8));
+                word.brush.SetOpacity(opacity);
+            }
             self.target.PushAxisAlignedClip(
                 &D2D_RECT_F {
                     left,
@@ -610,6 +734,61 @@ mod tests {
             "Subpixel motion must not round back to a whole pixel"
         );
     }
+    #[test]
+    fn incoming_words_fade_in_order_without_restarting_on_confirmation() {
+        let mut canvas = Canvas::new(SIZE { cx: 600, cy: 60 }).unwrap();
+        let mut scroll = Scroll::default();
+        let mut preview = Preview {
+            settled: "Earlier ".into(),
+            pending: String::new(),
+        };
+        let start = Instant::now();
+        let mut frame = |preview: &Preview, ms| {
+            canvas.begin_frame(1.0);
+            canvas
+                .draw_preview(
+                    preview,
+                    [12.0, 580.0],
+                    Phase::Listening,
+                    1.0,
+                    &mut scroll,
+                    start + Duration::from_millis(ms),
+                )
+                .unwrap();
+            canvas.finish().unwrap();
+            let levels: Vec<_> = canvas
+                .transcript
+                .as_ref()
+                .unwrap()
+                .fades
+                .iter()
+                .map(|f| unsafe { f.brush.GetOpacity() })
+                .collect();
+            (scroll.revealing, levels)
+        };
+        frame(&preview, 0);
+        preview.pending = "one two three".into();
+        assert_eq!(frame(&preview, 400), (true, vec![0.0; 3]));
+        let (_, levels) = frame(&preview, 475);
+        assert!(levels[0] > levels[1] && levels[1] > 0.0 && levels[2] == 0.0);
+        preview.settled.push_str("one ");
+        preview.pending = "two three".into();
+        let (_, confirmed) = frame(&preview, 480);
+        assert!(confirmed[0] > levels[0] && confirmed[1] > levels[1]);
+        assert_eq!(frame(&preview, 710), (false, vec![1.0; 3]));
+    }
+
+    #[test]
+    fn word_offsets_follow_utf16_across_partial_words() {
+        assert_eq!(
+            word_starts(&Preview {
+                settled: "\u{1F600} hel".into(),
+                pending: "lo  world".into()
+            }),
+            vec![0, 3, 10]
+        );
+    }
+
     #[test]
     fn multilingual_preview_layouts_are_reused_across_animation_frames() {
         let mut canvas = Canvas::new(SIZE { cx: 900, cy: 66 }).unwrap();

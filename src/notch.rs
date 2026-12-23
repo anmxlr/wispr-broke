@@ -94,6 +94,7 @@ struct Surface {
 }
 
 struct Scroll {
+    revealing: bool,
     opening: Option<Instant>,
     velocity: f32,
     offset: f32,
@@ -104,6 +105,7 @@ struct Scroll {
 impl Default for Scroll {
     fn default() -> Self {
         Self {
+            revealing: false,
             opening: None,
             velocity: 0.0,
             offset: 0.0,
@@ -465,6 +467,7 @@ unsafe extern "system" fn window_proc(
                 let meter = surface.display.phase == Phase::Listening
                     && surface.levels.moving(surface.display.levels);
                 if surface.dirty
+                    || surface.scroll.revealing
                     || surface.scroll.opening.is_some()
                     || surface.display.phase.pulsing()
                     || surface.scroll.moving()
@@ -473,6 +476,7 @@ unsafe extern "system" fn window_proc(
                     surface.dirty = paint(window, surface).is_err();
                 }
                 active = surface.dirty
+                    || surface.scroll.revealing
                     || surface.scroll.opening.is_some()
                     || surface.display.phase.pulsing()
                     || surface.scroll.moving()
@@ -1043,6 +1047,8 @@ mod tests {
             pending: String::new(),
         };
         canvas.preview(&preview, [38.0, 440.0], Phase::Listening, 1.0, &mut scroll);
+        canvas.settle_words();
+        canvas.preview(&preview, [38.0, 440.0], Phase::Listening, 1.0, &mut scroll);
         let position = scroll.target;
         assert!(position > 0.0);
         // Measure a word at the current DirectWrite size instead of assuming a pixel width.
@@ -1304,6 +1310,11 @@ mod tests {
                 };
                 draw(&mut canvas, &mut surface);
                 canvas.finish().unwrap();
+                if surface.scroll.revealing {
+                    canvas.settle_words();
+                    draw(&mut canvas, &mut surface);
+                    canvas.finish().unwrap();
+                }
                 let bytes = size.cx as usize * size.cy as usize * 4;
                 let mut bitmap = vec![0u8; 54];
                 bitmap[..2].copy_from_slice(b"BM");
