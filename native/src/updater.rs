@@ -420,6 +420,9 @@ impl Updater {
     pub fn installing(&self) -> bool {
         self.installing
     }
+    pub fn pending(&self) -> bool {
+        self.pending.is_some()
+    }
     pub fn busy(&self) -> bool {
         self.installing || matches!(self.state, Some(State::Restart(_)))
     }

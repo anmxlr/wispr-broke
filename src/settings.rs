@@ -85,12 +85,18 @@ impl Settings {
                 .or(managed)
                 .unwrap_or_default(),
             preferences: {
+                let existing_timer =
+                    data.get("unloadMinutes").is_some() && data.get("performanceProfile").is_none();
                 let legacy = data.get("selectionCleanupShortcut").is_none();
                 let mut preferences: crate::preferences::Preferences = if data.is_null() {
                     Default::default()
                 } else {
                     serde_json::from_value(data)?
                 };
+                if existing_timer {
+                    preferences.performance_profile =
+                        crate::preferences::PerformanceProfile::Custom;
+                }
                 let mut seen = std::collections::HashSet::new();
                 preferences.preferred_languages.retain_mut(|tag| {
                     *tag = crate::engine::language_id(tag);

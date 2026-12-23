@@ -16,8 +16,6 @@ use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
 const MAX_JSON: usize = 4 * 1024 * 1024;
 
-type SpeechTask = Box<dyn FnOnce(&mut Option<Loaded>) + Send>;
-
 struct Loaded {
     model: PathBuf,
     worker: PathBuf,
@@ -27,8 +25,7 @@ struct Loaded {
 
 #[derive(Clone)]
 pub struct Service {
-    tasks: mpsc::Sender<SpeechTask>,
-    idle_seconds: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    tasks: crate::model_worker::Worker<Loaded>,
 }
 
 pub struct Recognition {
@@ -38,41 +35,13 @@ pub struct Recognition {
 
 impl Service {
     pub fn start() -> Result<Self> {
-        let (tasks, receiver) = mpsc::channel::<SpeechTask>();
-        let idle_seconds = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
-        let idle = idle_seconds.clone();
-        thread::Builder::new()
-            .name("speech-engine".into())
-            .spawn(move || {
-                let mut cached = None;
-                let mut last_use = std::time::Instant::now();
-                loop {
-                    match receiver.recv_timeout(Duration::from_secs(1)) {
-                        Ok(task) => {
-                            task(&mut cached);
-                            last_use = std::time::Instant::now();
-                        }
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                        Err(mpsc::RecvTimeoutError::Timeout) => {
-                            let seconds = idle.load(std::sync::atomic::Ordering::Relaxed);
-                            if seconds > 0 && last_use.elapsed().as_secs() >= seconds {
-                                cached = None;
-                            }
-                        }
-                    }
-                }
-            })?;
         Ok(Self {
-            tasks,
-            idle_seconds,
+            tasks: crate::model_worker::Worker::start("speech-engine")?,
         })
     }
 
-    pub fn set_idle_minutes(&self, minutes: u32) {
-        self.idle_seconds.store(
-            u64::from(minutes) * 60,
-            std::sync::atomic::Ordering::Relaxed,
-        );
+    pub fn configure(&self, seconds: u64, reset: bool) {
+        self.tasks.configure(seconds, reset);
     }
 
     pub fn warm(&self, worker: PathBuf, model: PathBuf) {
@@ -89,21 +58,24 @@ impl Service {
         &self,
         worker: PathBuf,
         model: PathBuf,
-        packets: Receiver<crate::audio::AudioPacket>,
+        packets: impl IntoIterator<Item = crate::audio::AudioPacket> + Send + 'static,
         preferences: crate::preferences::Preferences,
         mut update: impl FnMut(Preview) + Send + 'static,
     ) -> Result<Recognition> {
         let (sender, receiver) = mpsc::channel();
         self.tasks
             .send(Box::new(move |cached| {
+                let save_audio = preferences.history_limit > 0;
                 let mut audio = Vec::new();
                 let mut packets = packets.into_iter();
                 let mut capture_failed = false;
                 let result = prepare(cached, &worker, &model)
                     .and_then(|loaded| {
                         loaded.engine.preferences = preferences;
+                        let retain = save_audio || loaded.engine.gpu;
                         let capture = packets.by_ref().inspect(|packet| match packet {
-                            Ok(samples) => audio.extend_from_slice(samples),
+                            Ok(samples) if retain => audio.extend_from_slice(samples),
+                            Ok(_) => {}
                             Err(_) => capture_failed = true,
                         });
                         let result =
@@ -118,19 +90,27 @@ impl Service {
                         loaded.streaming = cpu.load(&model)?;
                         cpu.preferences = std::mem::take(&mut loaded.engine.preferences);
                         loaded.engine = cpu;
-                        let replay = std::mem::take(&mut audio);
-                        audio.reserve(replay.len());
-                        let frames = replay
+                        // Keep the consumed prefix in place and append only fresh packets.
+                        let (prefix, mut tail) = (std::mem::take(&mut audio), Vec::new());
+                        let frames = prefix
                             .chunks(crate::audio::RATE / 2)
                             .map(|part| Ok(part.to_vec()));
-                        let capture = frames.chain(packets).inspect(|packet| {
-                            if let Ok(samples) = packet {
-                                audio.extend_from_slice(samples);
+                        let capture = frames.chain(packets.inspect(|packet| {
+                            if save_audio && let Ok(samples) = packet {
+                                tail.extend_from_slice(samples);
                             }
-                        });
-                        loaded.engine.transcribe(loaded.streaming, capture, update)
+                        }));
+                        let result = loaded.engine.transcribe(loaded.streaming, capture, update);
+                        if save_audio {
+                            audio = prefix;
+                            audio.append(&mut tail);
+                        }
+                        result
                     })
-                    .map(|text| Recognition { text, audio });
+                    .map(|text| Recognition {
+                        text,
+                        audio: if save_audio { audio } else { Vec::new() },
+                    });
                 if result.is_err() {
                     *cached = None;
                 }
@@ -216,7 +196,10 @@ impl Engine {
             // CPU transformer workers split long recordings internally. Re-running
             // every partial preview would queue minutes of redundant work.
             if self.batch_only || !self.preferences.long_audio_chunking {
-                let samples = packets.into_iter().collect::<Result<Vec<_>>>()?.concat();
+                let mut samples = Vec::new();
+                for packet in packets {
+                    samples.extend(packet?);
+                }
                 if self.preferences.voice_activity_detection
                     && !samples.iter().any(|sample| sample.abs() >= 0.005)
                 {

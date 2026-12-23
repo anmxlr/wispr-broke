@@ -12,6 +12,7 @@ mod history;
 mod integration;
 mod live_speech;
 mod logging;
+mod model_worker;
 mod models;
 mod notch;
 mod preferences;
@@ -318,7 +319,7 @@ impl App {
         if let Err(error) = integration::startup(app.settings.preferences.launch_on_startup) {
             logging::error(&format!("Migrate startup entry: {error:#}"));
         }
-        app.warm_engines();
+        app.configure_engines(None);
         if open_settings || (!hidden && !app.settings.preferences.start_hidden) {
             app.open_settings();
         }
@@ -567,7 +568,8 @@ impl App {
                 if shortcuts_changed {
                     self.unregister_shortcuts();
                 }
-                self.settings = settings;
+                let previous = std::mem::replace(&mut self.settings, settings);
+                self.configure_engines(Some(&previous));
                 if shortcuts_changed {
                     self.register_shortcuts(false);
                 }
@@ -577,7 +579,6 @@ impl App {
                 return;
             }
         }
-        self.warm_engines();
         if let Err(error) = self.update_tray() {
             logging::error(&format!("Update tray: {error:#}"));
         }
@@ -595,16 +596,34 @@ impl App {
         Ok(())
     }
 
-    fn warm_engines(&self) {
+    fn configure_engines(&self, previous: Option<&Settings>) {
         notch::set_transparency(self.settings.preferences.notch_transparency);
         notch::set_position(self.settings.preferences.overlay_position);
-        self.speech
-            .set_idle_minutes(self.settings.preferences.unload_minutes);
-        self.cleanup
-            .set_idle_minutes(self.settings.preferences.unload_minutes);
+        let policy = self.settings.preferences.model_policy();
+        let prior = previous.map(|s| s.preferences.model_policy());
         let model = self.settings.speech_path();
-        self.speech.warm(self.assets.worker.clone(), model);
-        self.cleanup.warm(Enhancer::configured(&self.settings));
+        let speech_changed = previous.is_none_or(|s| s.speech_path() != model);
+        if speech_changed || prior != Some(policy) {
+            self.speech.configure(policy.speech_seconds, speech_changed);
+            if policy.preload_speech && (speech_changed || prior.is_some_and(|p| !p.preload_speech))
+            {
+                self.speech.warm(self.assets.worker.clone(), model);
+            }
+        }
+        let cleanup_changed = previous.is_none_or(|s| {
+            s.enhancer_model != self.settings.enhancer_model
+                || s.llama_server != self.settings.llama_server
+                || s.preferences.cleanup_mode != self.settings.preferences.cleanup_mode
+        });
+        if cleanup_changed || prior != Some(policy) {
+            self.cleanup
+                .configure(policy.cleanup_seconds, cleanup_changed);
+            if policy.preload_cleanup
+                && (cleanup_changed || prior.is_some_and(|p| !p.preload_cleanup))
+            {
+                self.cleanup.warm(Enhancer::configured(&self.settings));
+            }
+        }
     }
 
     fn start(&mut self, mode: Mode, pressed_at: u32) {
@@ -901,15 +920,16 @@ impl App {
                         } else {
                             self.deliver_text(None);
                         }
-                        if let Err(error) = thread::Builder::new()
-                            .name("save-recording".into())
-                            .spawn(move || {
-                                if let Err(error) = history::record(
-                                    &root, limit, &text, &original, &audio, enhanced,
-                                ) {
-                                    logging::error(&format!("Save history: {error:#}"));
-                                }
-                            })
+                        if limit > 0
+                            && let Err(error) = thread::Builder::new()
+                                .name("save-recording".into())
+                                .spawn(move || {
+                                    if let Err(error) = history::record(
+                                        &root, limit, &text, &original, &audio, enhanced,
+                                    ) {
+                                        logging::error(&format!("Save history: {error:#}"));
+                                    }
+                                })
                         {
                             logging::error(&format!("Start history writer: {error:#}"));
                         }

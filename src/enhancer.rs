@@ -147,7 +147,11 @@ impl Enhancer {
             .arg(&self.model)
             .args([
                 "--ctx-size",
-                "2048",
+                "1536",
+                "--batch-size",
+                "1024",
+                "--ubatch-size",
+                "256",
                 "--parallel",
                 "1",
                 "--threads",
@@ -338,51 +342,20 @@ impl Lookahead {
     }
 }
 
-type CleanupTask = Box<dyn FnOnce(&mut Option<(Enhancer, Ready)>) + Send>;
-
 #[derive(Clone)]
 pub struct Service {
-    tasks: std::sync::mpsc::Sender<CleanupTask>,
-    idle_seconds: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    tasks: crate::model_worker::Worker<(Enhancer, Ready)>,
 }
 
 impl Service {
     pub fn start() -> Result<Self> {
-        let (tasks, receiver) = std::sync::mpsc::channel::<CleanupTask>();
-        let idle_seconds = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
-        let idle = idle_seconds.clone();
-        thread::Builder::new()
-            .name("cleanup-engine".into())
-            .spawn(move || {
-                let mut cached = None;
-                let mut last_use = Instant::now();
-                loop {
-                    match receiver.recv_timeout(Duration::from_secs(1)) {
-                        Ok(task) => {
-                            task(&mut cached);
-                            last_use = Instant::now();
-                        }
-                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                            let seconds = idle.load(std::sync::atomic::Ordering::Relaxed);
-                            if seconds > 0 && last_use.elapsed().as_secs() >= seconds {
-                                cached = None;
-                            }
-                        }
-                    }
-                }
-            })?;
         Ok(Self {
-            tasks,
-            idle_seconds,
+            tasks: crate::model_worker::Worker::start("cleanup-engine")?,
         })
     }
 
-    pub fn set_idle_minutes(&self, minutes: u32) {
-        self.idle_seconds.store(
-            u64::from(minutes) * 60,
-            std::sync::atomic::Ordering::Relaxed,
-        );
+    pub fn configure(&self, seconds: u64, reset: bool) {
+        self.tasks.configure(seconds, reset);
     }
 
     pub fn warm(&self, enhancer: Enhancer) {

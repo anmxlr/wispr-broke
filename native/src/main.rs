@@ -8,6 +8,8 @@ mod cleanup_text;
 mod engine;
 #[path = "../../src/live_speech.rs"]
 mod live_speech;
+#[path = "../../src/model_worker.rs"]
+mod model_worker;
 mod platform;
 #[path = "../../src/preview.rs"]
 mod preview;
@@ -49,6 +51,7 @@ enum Update {
 }
 struct App {
     updater: updater::Updater,
+    hotkeys: mpsc::Receiver<GlobalHotKeyEvent>,
     manager: Option<GlobalHotKeyManager>,
     shortcuts: Vec<(HotKey, bool)>,
     settings: Settings,
@@ -123,11 +126,15 @@ impl App {
             rebind |= next.preferences.transcribe_shortcut
                 != self.settings.preferences.transcribe_shortcut
                 || next.preferences.cleanup_shortcut != self.settings.preferences.cleanup_shortcut;
-            self.service
-                .set_idle_minutes(next.preferences.unload_minutes);
-            if next.speech_path() != self.settings.speech_path() {
-                self.service
-                    .warm(self.dir.join("wispr-broke-stt-worker"), next.speech_path());
+            let policy = next.preferences.model_policy();
+            let prior = self.settings.preferences.model_policy();
+            let changed = next.speech_path() != self.settings.speech_path();
+            if changed || policy != prior {
+                self.service.configure(policy.speech_seconds, changed);
+                if policy.preload_speech && (changed || !prior.preload_speech) {
+                    self.service
+                        .warm(self.dir.join("wispr-broke-stt-worker"), next.speech_path());
+                }
             }
             self.settings = next;
         }
@@ -232,12 +239,11 @@ fn send_cleanup(
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        ctx.request_repaint_after(Duration::from_millis(40));
         if self.last_check.elapsed() > Duration::from_millis(150) {
             self.last_check = Instant::now();
             self.sync_settings();
         }
-        while let Ok(e) = GlobalHotKeyEvent::receiver().try_recv() {
+        while let Ok(e) = self.hotkeys.try_recv() {
             if self.updater.busy() {
                 continue;
             }
@@ -426,6 +432,15 @@ impl eframe::App for App {
                     .hint_text("Your transcript will appear here."),
             );
         });
+        // Global shortcuts wake the window directly. Poll only pending work at high frequency.
+        let delay = if self.updates.is_some() || self.updater.pending() {
+            32
+        } else if self.settings_window.is_some() {
+            160
+        } else {
+            2000
+        };
+        ctx.request_repaint_after(Duration::from_millis(delay));
     }
 }
 fn model_path(dir: &std::path::Path) -> PathBuf {
@@ -485,13 +500,24 @@ fn main() -> eframe::Result {
             viewport: egui::ViewportBuilder::default().with_inner_size([640., 380.]),
             ..Default::default()
         },
-        Box::new(|_| {
+        Box::new(|cc| {
+            let (key_tx, hotkeys) = mpsc::channel();
+            let wake = cc.egui_ctx.clone();
+            GlobalHotKeyEvent::set_event_handler(Some(move |event| {
+                if key_tx.send(event).is_ok() {
+                    wake.request_repaint();
+                }
+            }));
             let dir = std::env::current_exe()?.parent().unwrap().to_owned();
             let settings = Settings::load()?;
             let service = engine::Service::start()?;
-            service.set_idle_minutes(settings.preferences.unload_minutes);
-            service.warm(dir.join("wispr-broke-stt-worker"), settings.speech_path());
+            let policy = settings.preferences.model_policy();
+            service.configure(policy.speech_seconds, false);
+            if policy.preload_speech {
+                service.warm(dir.join("wispr-broke-stt-worker"), settings.speech_path());
+            }
             let mut app = App {
+                hotkeys,
                 updater: updater::Updater::default(),
                 manager: GlobalHotKeyManager::new().ok(),
                 shortcuts: Vec::new(),

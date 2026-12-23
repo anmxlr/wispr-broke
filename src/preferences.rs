@@ -179,6 +179,43 @@ pub enum CleanupMode {
     Gpu,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PerformanceProfile {
+    Efficiency,
+    #[default]
+    Balanced,
+    Performance,
+    Custom,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ModelPolicy {
+    pub speech_seconds: u64,
+    pub cleanup_seconds: u64,
+    pub preload_speech: bool,
+    pub preload_cleanup: bool,
+}
+
+impl Preferences {
+    pub fn model_policy(&self) -> ModelPolicy {
+        let custom = u64::from(self.unload_minutes) * 60;
+        let (speech_seconds, cleanup_seconds, preload_speech, preload_cleanup) =
+            match self.performance_profile {
+                PerformanceProfile::Efficiency => (60, 30, false, false),
+                PerformanceProfile::Balanced => (600, 180, true, false),
+                PerformanceProfile::Performance => (0, 0, true, true),
+                PerformanceProfile::Custom => (custom, custom, true, custom == 0),
+            };
+        ModelPolicy {
+            speech_seconds,
+            cleanup_seconds,
+            preload_speech,
+            preload_cleanup,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Preferences {
@@ -201,6 +238,7 @@ pub struct Preferences {
     pub overlay: OverlayMode,
     pub notch_transparency: u8,
     pub overlay_position: OverlayPosition,
+    pub performance_profile: PerformanceProfile,
     pub unload_minutes: u32,
     pub paste_method: PasteMethod,
     pub clipboard_handling: ClipboardHandling,
@@ -236,7 +274,8 @@ impl Default for Preferences {
             overlay: OverlayMode::Live,
             notch_transparency: 0,
             overlay_position: OverlayPosition::Top,
-            unload_minutes: 0,
+            performance_profile: PerformanceProfile::Balanced,
+            unload_minutes: 5,
             paste_method: PasteMethod::Direct,
             clipboard_handling: ClipboardHandling::Restore,
             auto_submit: AutoSubmit::Off,
@@ -426,5 +465,35 @@ mod tests {
             serde_json::from_str::<Preferences>(&saved).unwrap(),
             preferences
         );
+    }
+}
+
+#[cfg(test)]
+mod performance_tests {
+    use super::*;
+    #[test]
+    fn policies_balance_first_use_and_idle_memory() {
+        use PerformanceProfile::*;
+        let mut prefs = Preferences::default();
+        assert_eq!(prefs.performance_profile, Balanced);
+        for (profile, speech, cleanup, warm_speech, warm_cleanup) in [
+            (Efficiency, 60, 30, false, false),
+            (Balanced, 600, 180, true, false),
+            (Performance, 0, 0, true, true),
+            (Custom, 300, 300, true, false),
+        ] {
+            prefs.performance_profile = profile;
+            assert_eq!(
+                prefs.model_policy(),
+                ModelPolicy {
+                    speech_seconds: speech,
+                    cleanup_seconds: cleanup,
+                    preload_speech: warm_speech,
+                    preload_cleanup: warm_cleanup
+                }
+            );
+        }
+        prefs.unload_minutes = 0;
+        assert!(prefs.model_policy().preload_cleanup);
     }
 }
