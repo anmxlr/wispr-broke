@@ -289,6 +289,7 @@ export default function App() {
       </div>
     );
   const p = draft.preferences;
+  const windows = !draft.platform || draft.platform === "windows";
   const changeDraft = (edit: (current: Snapshot) => Snapshot) => {
     const current = autosave.current!.value;
     if (!current) return;
@@ -402,7 +403,7 @@ export default function App() {
                 <Keyboard size={20} />
                 Shortcuts
               </h2>
-              {!draft.llamaServer && (
+              {windows && !draft.llamaServer && (
                 <div className="engine-notice" role="status">
                   <button
                     className="text-button"
@@ -457,34 +458,39 @@ export default function App() {
                   defaultValue={{ key: 32, modifiers: 6 }}
                 />
               </article>
-              <article className="key-card">
-                <TextCursorInput size={22} strokeWidth={1.7} />
-                <h3>
-                  Clean selected text
-                  <Tip text="Select text in another app, then press this shortcut to clean it locally. If nothing is selected, all text in the focused field is cleaned. The previous clipboard is preserved after successful insertion." />
-                </h3>
-                <ShortcutInput
-                  label="Selection cleanup shortcut"
-                  value={p.selectionCleanupShortcut}
-                  onChange={(value) =>
-                    update("selectionCleanupShortcut", value)
-                  }
-                  defaultValue={{ key: 32, modifiers: 3 }}
-                />
-              </article>
-              <article className="key-card">
-                <CircleStop size={22} strokeWidth={1.7} />
-                <h3>
-                  Cancel
-                  <Tip text="Cancel the current recording or cleanup." />
-                </h3>
-                <ShortcutInput
-                  label="Cancel shortcut"
-                  value={p.cancelShortcut}
-                  onChange={(value) => update("cancelShortcut", value)}
-                  defaultValue={{ key: 27, modifiers: 0 }}
-                />
-              </article>
+              {windows && (
+                <>
+                  {" "}
+                  <article className="key-card">
+                    <TextCursorInput size={22} strokeWidth={1.7} />
+                    <h3>
+                      Clean selected text
+                      <Tip text="Select text in another app, then press this shortcut to clean it locally. If nothing is selected, all text in the focused field is cleaned. The previous clipboard is preserved after successful insertion." />
+                    </h3>
+                    <ShortcutInput
+                      label="Selection cleanup shortcut"
+                      value={p.selectionCleanupShortcut}
+                      onChange={(value) =>
+                        update("selectionCleanupShortcut", value)
+                      }
+                      defaultValue={{ key: 32, modifiers: 3 }}
+                    />
+                  </article>
+                  <article className="key-card">
+                    <CircleStop size={22} strokeWidth={1.7} />
+                    <h3>
+                      Cancel
+                      <Tip text="Cancel the current recording or cleanup." />
+                    </h3>
+                    <ShortcutInput
+                      label="Cancel shortcut"
+                      value={p.cancelShortcut}
+                      onChange={(value) => update("cancelShortcut", value)}
+                      defaultValue={{ key: 27, modifiers: 0 }}
+                    />
+                  </article>
+                </>
+              )}
             </div>
           </section>
           <Section
@@ -536,62 +542,72 @@ export default function App() {
                   options={channelOptions}
                 />
               </Row>
-              {toggleRow(
-                "muteWhileRecording",
-                "Mute while recording",
-                "Mute other apps while recording, keep recording sounds audible, then restore audio.",
+              {windows && (
+                <>
+                  {" "}
+                  {toggleRow(
+                    "muteWhileRecording",
+                    "Mute while recording",
+                    "Mute other apps while recording, keep recording sounds audible, then restore audio.",
+                  )}
+                </>
               )}
             </Section>
-            <Section title="Playback" icon={Headphones}>
-              {toggleRow(
-                "audioFeedback",
-                "Audio feedback",
-                "Play short sounds when recording starts and stops.",
-              )}
-              <Row
-                label="Output device"
-                help="Choose where recording feedback sounds play."
-                disabled={!p.audioFeedback}
-              >
-                <Dropdown
-                  label="Output device"
-                  value={p.outputDevice || "default"}
-                  onChange={(value) =>
-                    update("outputDevice", value === "default" ? "" : value)
-                  }
-                  options={deviceOptions(false)}
-                  disabled={!p.audioFeedback}
-                />
-                <button
-                  className="icon-button"
-                  aria-label="Refresh output devices"
-                  disabled={!p.audioFeedback || refreshing}
-                  onClick={() => void refreshDevices()}
-                >
-                  <RotateCcw size={17} />
-                </button>
-              </Row>
-              <Row label="Volume" disabled={!p.audioFeedback}>
-                <input
-                  aria-label="Feedback volume"
-                  className="range"
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={p.volume}
-                  disabled={!p.audioFeedback}
-                  onChange={(event) =>
-                    update("volume", Number(event.target.value))
-                  }
-                  style={
-                    {
-                      "--range-progress": `${p.volume}%`,
-                    } as React.CSSProperties
-                  }
-                />
-                <output className="volume-value">{p.volume}%</output>
-              </Row>
-            </Section>
+            {windows && (
+              <>
+                {" "}
+                <Section title="Playback" icon={Headphones}>
+                  {toggleRow(
+                    "audioFeedback",
+                    "Audio feedback",
+                    "Play short sounds when recording starts and stops.",
+                  )}
+                  <Row
+                    label="Output device"
+                    help="Choose where recording feedback sounds play."
+                    disabled={!p.audioFeedback}
+                  >
+                    <Dropdown
+                      label="Output device"
+                      value={p.outputDevice || "default"}
+                      onChange={(value) =>
+                        update("outputDevice", value === "default" ? "" : value)
+                      }
+                      options={deviceOptions(false)}
+                      disabled={!p.audioFeedback}
+                    />
+                    <button
+                      className="icon-button"
+                      aria-label="Refresh output devices"
+                      disabled={!p.audioFeedback || refreshing}
+                      onClick={() => void refreshDevices()}
+                    >
+                      <RotateCcw size={17} />
+                    </button>
+                  </Row>
+                  <Row label="Volume" disabled={!p.audioFeedback}>
+                    <input
+                      aria-label="Feedback volume"
+                      className="range"
+                      type="range"
+                      min="0"
+                      max="100"
+                      value={p.volume}
+                      disabled={!p.audioFeedback}
+                      onChange={(event) =>
+                        update("volume", Number(event.target.value))
+                      }
+                      style={
+                        {
+                          "--range-progress": `${p.volume}%`,
+                        } as React.CSSProperties
+                      }
+                    />
+                    <output className="volume-value">{p.volume}%</output>
+                  </Row>
+                </Section>
+              </>
+            )}
           </div>
         </>
       );
@@ -637,67 +653,76 @@ export default function App() {
           <div className="split">
             <div>
               <Section title="App" icon={Monitor}>
-                {toggleRow(
-                  "startHidden",
-                  "Start hidden",
-                  "Start Wispr Broke in the tray with Settings closed.",
+                {windows && (
+                  <>
+                    {" "}
+                    {toggleRow(
+                      "startHidden",
+                      "Start hidden",
+                      "Start Wispr Broke in the tray with Settings closed.",
+                    )}
+                    {toggleRow(
+                      "launchOnStartup",
+                      "Launch on startup",
+                      "Start Wispr Broke when you sign in to Windows.",
+                    )}
+                    {toggleRow(
+                      "showTrayIcon",
+                      "Show tray icon",
+                      "Keep Wispr Broke accessible from the Windows notification area.",
+                    )}
+                    {selectRow(
+                      "overlay",
+                      "Overlay",
+                      [
+                        ["live", "Live"],
+                        ["status", "Status only"],
+                        ["hidden", "Hidden"],
+                      ],
+                      "Show live words, status messages, or hide the notch.",
+                    )}
+                    {selectRow(
+                      "overlayPosition",
+                      "Overlay position",
+                      [
+                        ["top", "Top"],
+                        ["bottom", "Bottom"],
+                      ],
+                      "Position the notch at the top or bottom of your screen.",
+                    )}
+                    <Row
+                      label="Notch transparency"
+                      help="Fade the black background while keeping the waveform and text visible. At 0% the background is solid."
+                      disabled={p.overlay === "hidden"}
+                    >
+                      <input
+                        aria-label="Notch transparency"
+                        className="range"
+                        type="range"
+                        min="0"
+                        max="100"
+                        disabled={p.overlay === "hidden"}
+                        value={p.notchTransparency}
+                        aria-valuetext={String(p.notchTransparency) + "%"}
+                        onChange={(event) =>
+                          update(
+                            "notchTransparency",
+                            Number(event.target.value),
+                          )
+                        }
+                        style={
+                          {
+                            "--range-progress":
+                              String(p.notchTransparency) + "%",
+                          } as React.CSSProperties
+                        }
+                      />
+                      <output className="volume-value">
+                        {p.notchTransparency}%
+                      </output>
+                    </Row>
+                  </>
                 )}
-                {toggleRow(
-                  "launchOnStartup",
-                  "Launch on startup",
-                  "Start Wispr Broke when you sign in to Windows.",
-                )}
-                {toggleRow(
-                  "showTrayIcon",
-                  "Show tray icon",
-                  "Keep Wispr Broke accessible from the Windows notification area.",
-                )}
-                {selectRow(
-                  "overlay",
-                  "Overlay",
-                  [
-                    ["live", "Live"],
-                    ["status", "Status only"],
-                    ["hidden", "Hidden"],
-                  ],
-                  "Show live words, status messages, or hide the notch.",
-                )}
-                {selectRow(
-                  "overlayPosition",
-                  "Overlay position",
-                  [
-                    ["top", "Top"],
-                    ["bottom", "Bottom"],
-                  ],
-                  "Position the notch at the top or bottom of your screen.",
-                )}
-                <Row
-                  label="Notch transparency"
-                  help="Fade the black background while keeping the waveform and text visible. At 0% the background is solid."
-                  disabled={p.overlay === "hidden"}
-                >
-                  <input
-                    aria-label="Notch transparency"
-                    className="range"
-                    type="range"
-                    min="0"
-                    max="100"
-                    disabled={p.overlay === "hidden"}
-                    value={p.notchTransparency}
-                    aria-valuetext={String(p.notchTransparency) + "%"}
-                    onChange={(event) =>
-                      update("notchTransparency", Number(event.target.value))
-                    }
-                    style={
-                      {
-                        "--range-progress": String(p.notchTransparency) + "%",
-                      } as React.CSSProperties
-                    }
-                  />
-                  <output className="volume-value">
-                    {p.notchTransparency}%
-                  </output>
-                </Row>
                 {selectRow(
                   "unloadMinutes",
                   "Unload models",
@@ -734,33 +759,38 @@ export default function App() {
               </Section>
             </div>
             <div>
-              <Section title="Output" icon={CornerDownLeft}>
-                {selectRow(
-                  "pasteMethod",
-                  "Paste method",
-                  [
-                    ["direct", "Direct typing"],
-                    ["clipboard", "Clipboard (Ctrl+V)"],
-                  ],
-                  "Insert text into the focused application using typing or the clipboard.",
-                )}
-                <Row
-                  label="Clipboard handling"
-                  help="Successful insertion preserves your previous clipboard. If insertion fails, the result stays on the clipboard for manual pasting."
-                >
-                  <span>Automatic</span>
-                </Row>
-                {selectRow(
-                  "autoSubmit",
-                  "Auto submit",
-                  [
-                    ["off", "Off"],
-                    ["enter", "Enter"],
-                    ["controlEnter", "Ctrl+Enter"],
-                  ],
-                  "Optionally send Enter or Ctrl+Enter after inserting the text.",
-                )}
-              </Section>
+              {windows && (
+                <>
+                  {" "}
+                  <Section title="Output" icon={CornerDownLeft}>
+                    {selectRow(
+                      "pasteMethod",
+                      "Paste method",
+                      [
+                        ["direct", "Direct typing"],
+                        ["clipboard", "Clipboard (Ctrl+V)"],
+                      ],
+                      "Insert text into the focused application using typing or the clipboard.",
+                    )}
+                    <Row
+                      label="Clipboard handling"
+                      help="Successful insertion preserves your previous clipboard. If insertion fails, the result stays on the clipboard for manual pasting."
+                    >
+                      <span>Automatic</span>
+                    </Row>
+                    {selectRow(
+                      "autoSubmit",
+                      "Auto submit",
+                      [
+                        ["off", "Off"],
+                        ["enter", "Enter"],
+                        ["controlEnter", "Ctrl+Enter"],
+                      ],
+                      "Optionally send Enter or Ctrl+Enter after inserting the text.",
+                    )}
+                  </Section>
+                </>
+              )}
               <Section title="Transcription" icon={Type}>
                 {toggleRow(
                   "voiceActivityDetection",
@@ -814,7 +844,14 @@ export default function App() {
                 </div>
               </div>
               <Section title="Software updates" icon={RotateCcw}>
-                {updates}
+                {windows ? (
+                  updates
+                ) : (
+                  <p>
+                    Check for updates in the dictation window. Close Settings
+                    before installing an update.
+                  </p>
+                )}
               </Section>
               <Section title="Acknowledgments">
                 <div className="acknowledgments">
@@ -883,15 +920,20 @@ export default function App() {
                     Open
                   </button>
                 </Row>
-                <Row
-                  label="Log directory"
-                  detail={<span className="path">{draft.logs}</span>}
-                >
-                  <button onClick={() => openLocation("logs")}>
-                    <FolderOpen size={15} />
-                    Open
-                  </button>
-                </Row>
+                {windows && (
+                  <>
+                    {" "}
+                    <Row
+                      label="Log directory"
+                      detail={<span className="path">{draft.logs}</span>}
+                    >
+                      <button onClick={() => openLocation("logs")}>
+                        <FolderOpen size={15} />
+                        Open
+                      </button>
+                    </Row>
+                  </>
+                )}
               </Section>
             </div>
           </div>
@@ -1349,104 +1391,111 @@ function ModelsPage({
         hidden={activeKind !== "cleanup"}
       >
         <Section title="Local engine">
-          <Row
-            label="Cleanup processing"
-            detail={
-              mode === "auto"
-                ? "Uses a compatible GPU when available and falls back to CPU."
-                : mode === "cpu"
-                  ? "Runs cleanup on the CPU only."
-                  : "Requires a compatible GPU and driver."
-            }
-          >
-            <div
-              className="cleanup-mode"
-              role="group"
-              aria-label="Cleanup processing"
-            >
-              {(["auto", "cpu", "gpu"] as const).map((option) => {
-                const missing =
-                  option === "gpu"
-                    ? !draft.engines?.gpu &&
-                      (!draft.llamaServer ||
-                        draft.llamaServer === draft.engines?.cpu)
-                    : option === "cpu" &&
-                      !draft.llamaServer &&
-                      !draft.engines?.cpu;
+          {draft.platform && draft.platform !== "windows" ? (
+            <p>Cleanup runs locally with the built-in CPU engine.</p>
+          ) : (
+            <>
+              {" "}
+              <Row
+                label="Cleanup processing"
+                detail={
+                  mode === "auto"
+                    ? "Uses a compatible GPU when available and falls back to CPU."
+                    : mode === "cpu"
+                      ? "Runs cleanup on the CPU only."
+                      : "Requires a compatible GPU and driver."
+                }
+              >
+                <div
+                  className="cleanup-mode"
+                  role="group"
+                  aria-label="Cleanup processing"
+                >
+                  {(["auto", "cpu", "gpu"] as const).map((option) => {
+                    const missing =
+                      option === "gpu"
+                        ? !draft.engines?.gpu &&
+                          (!draft.llamaServer ||
+                            draft.llamaServer === draft.engines?.cpu)
+                        : option === "cpu" &&
+                          !draft.llamaServer &&
+                          !draft.engines?.cpu;
+                    return (
+                      <button
+                        key={option}
+                        aria-pressed={mode === option}
+                        disabled={!!installing || missing}
+                        title={
+                          missing
+                            ? "Download the " +
+                              option.toUpperCase() +
+                              " engine below first."
+                            : undefined
+                        }
+                        onClick={() => setCleanupMode(option)}
+                      >
+                        {option === "auto" ? "Automatic" : option.toUpperCase()}
+                      </button>
+                    );
+                  })}
+                </div>
+              </Row>
+              {(["cpu", "gpu"] as const).map((backend) => {
+                const installed = !!draft.engines?.[backend];
+                const name = backend.toUpperCase();
                 return (
-                  <button
-                    key={option}
-                    aria-pressed={mode === option}
-                    disabled={!!installing || missing}
-                    title={
-                      missing
-                        ? "Download the " +
-                          option.toUpperCase() +
-                          " engine below first."
-                        : undefined
+                  <Row
+                    key={backend}
+                    label={backend === "cpu" ? "CPU" : "GPU (Vulkan)"}
+                    detail={
+                      backend === "cpu"
+                        ? "Works without a dedicated GPU. 27.7 MB from GitHub."
+                        : "Requires a Vulkan-compatible graphics driver. 31.1 MB from GitHub."
                     }
-                    onClick={() => setCleanupMode(option)}
                   >
-                    {option === "auto" ? "Automatic" : option.toUpperCase()}
-                  </button>
+                    <button
+                      disabled={!!installing || installed}
+                      onClick={() => void installEngine(backend)}
+                    >
+                      {installing === backend ? (
+                        <>
+                          <LoaderCircle className="spinning" size={14} />{" "}
+                          Installing...
+                        </>
+                      ) : installed ? (
+                        "Installed"
+                      ) : (
+                        "Download " + name
+                      )}
+                    </button>
+                  </Row>
                 );
               })}
-            </div>
-          </Row>
-          {(["cpu", "gpu"] as const).map((backend) => {
-            const installed = !!draft.engines?.[backend];
-            const name = backend.toUpperCase();
-            return (
               <Row
-                key={backend}
-                label={backend === "cpu" ? "CPU" : "GPU (Vulkan)"}
+                label="Cleanup engine"
+                help="Select the llama-server executable used to run your cleanup GGUF."
                 detail={
-                  backend === "cpu"
-                    ? "Works without a dedicated GPU. 27.7 MB from GitHub."
-                    : "Requires a Vulkan-compatible graphics driver. 31.1 MB from GitHub."
+                  draft.llamaServer ? (
+                    <span className="path">{draft.llamaServer}</span>
+                  ) : (
+                    "Download llama.cpp above or choose an existing llama-server.exe."
+                  )
                 }
               >
                 <button
-                  disabled={!!installing || installed}
-                  onClick={() => void installEngine(backend)}
+                  disabled={!!installing}
+                  onClick={() =>
+                    void chooseFile("exe")
+                      .then((path) => path && selectPath("llamaServer", path))
+                      .catch(report)
+                  }
                 >
-                  {installing === backend ? (
-                    <>
-                      <LoaderCircle className="spinning" size={14} />{" "}
-                      Installing...
-                    </>
-                  ) : installed ? (
-                    "Installed"
-                  ) : (
-                    "Download " + name
-                  )}
+                  <FolderOpen size={15} />
+                  Browse
                 </button>
               </Row>
-            );
-          })}
-          <Row
-            label="Cleanup engine"
-            help="Select the llama-server executable used to run your cleanup GGUF."
-            detail={
-              draft.llamaServer ? (
-                <span className="path">{draft.llamaServer}</span>
-              ) : (
-                "Download llama.cpp above or choose an existing llama-server.exe."
-              )
-            }
-          >
-            <button
-              disabled={!!installing}
-              onClick={() =>
-                void chooseFile("exe")
-                  .then((path) => path && selectPath("llamaServer", path))
-                  .catch(report)
-              }
-            >
-              <FolderOpen size={15} />
-              Browse
-            </button>
-          </Row>
+            </>
+          )}
         </Section>
         <ModelSection
           kind="cleanup"

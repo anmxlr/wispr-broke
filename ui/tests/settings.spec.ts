@@ -3,6 +3,8 @@ import { test, expect } from "@playwright/test";
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const snapshot = {
+      platform:
+        new URL(location.href).searchParams.get("platform") ?? "windows",
       speechLanguages: ["en", "fr", "hi", "de", "ta"],
       root: "C:\\WisprBroke",
       logs: "C:\\WisprBroke\\logs",
@@ -1201,3 +1203,24 @@ test("refresh replaces only the active catalog, retains it offline and downloads
   );
   await expect(refresh).toBeDisabled();
 });
+
+for (const platform of ["linux", "macos"]) {
+  test(
+    platform + " shares models and shows supported controls",
+    async ({ page }) => {
+      await page.goto("/?platform=" + platform);
+      await expect(
+        page.getByText("Preferred languages", { exact: true }),
+      ).toBeVisible();
+      await expect(page.locator(".key-card")).toHaveCount(2);
+      await expect(page.getByText("Mute while recording")).toHaveCount(0);
+      await page.getByRole("button", { name: "Models", exact: true }).click();
+      await expect(
+        page.getByRole("heading", { name: "Transcriber", exact: true }),
+      ).toBeVisible();
+      await page.getByRole("tab", { name: "Cleanup", exact: true }).click();
+      await expect(page.getByText(/built-in CPU engine/)).toBeVisible();
+      await expect(page.getByText("Cleanup processing")).toHaveCount(0);
+    },
+  );
+}

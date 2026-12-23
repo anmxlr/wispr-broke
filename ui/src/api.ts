@@ -38,6 +38,7 @@ export interface Preferences {
   appTheme: string;
 }
 export interface Snapshot {
+  platform?: "windows" | "linux" | "macos";
   speechLanguages: string[];
   preferences: Preferences;
   speechModel: string;
