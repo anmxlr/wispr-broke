@@ -65,6 +65,14 @@ on your hardware and the model you choose.
 
 ![Cleanup settings with the local engine selector and available models](docs/screenshots/cleanup.png)
 
+## Refresh model lists on Windows
+
+In **Settings > Models**, choose **Transcriber** or **Cleanup** and click
+**Refresh list** to get new models without updating the app. Downloads are
+optional. Your last verified list stays available offline.
+
+[Publish a model from a Hugging Face link](docs/MODEL_CATALOG.md)
+
 ## Find a transcription model by language
 
 In **Settings > General > Preferred languages**, search by English name, native

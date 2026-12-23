@@ -1,0 +1,70 @@
+name: Manage model catalog
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: Model list
+        type: choice
+        options: [cleanup, speech]
+        required: true
+      link:
+        description: Public Hugging Face GGUF link (leave blank to remove)
+        type: string
+      name:
+        description: Display name (optional)
+        type: string
+      description:
+        description: Short description (optional)
+        type: string
+      languages:
+        description: Speech language codes, e.g. en,hi
+        type: string
+      prompt:
+        description: Cleanup prompt format
+        type: choice
+        options: [chatml, legacy]
+      remove:
+        description: Model ID to remove instead of adding a link
+        type: string
+
+permissions:
+  contents: write
+concurrency:
+  group: model-catalog
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+      - name: Resolve the pinned GGUF and publish only the requested catalog
+        env:
+          KIND: ${{ inputs.kind }}
+          LINK: ${{ inputs.link }}
+          NAME: ${{ inputs.name }}
+          DESCRIPTION: ${{ inputs.description }}
+          LANGUAGES: ${{ inputs.languages }}
+          PROMPT: ${{ inputs.prompt }}
+          REMOVE: ${{ inputs.remove }}
+        run: |
+          set -euo pipefail
+          case "$KIND" in
+            cleanup) path=models/cleanup-catalog.json ;;
+            speech) path=models/dictation-catalog.json ;;
+            *) exit 1 ;;
+          esac
+          if [[ -n "$REMOVE" && -z "$LINK" ]]; then
+            python3 scripts/model-catalog.py "$KIND" --remove="$REMOVE"
+          elif [[ -n "$LINK" && -z "$REMOVE" ]]; then
+            python3 scripts/model-catalog.py "$KIND" --name="$NAME" --description="$DESCRIPTION" --languages="$LANGUAGES" --prompt-format="$PROMPT" -- "$LINK"
+          else
+            echo 'Provide either a Hugging Face link or a model ID to remove.'
+            exit 1
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Update the $KIND model catalog" -- "$path"
+          git push origin HEAD:main
