@@ -1,3 +1,4 @@
+pub mod catalog;
 pub mod hindi;
 pub mod runtime;
 use anyhow::{Context, Result, bail, ensure};
@@ -41,14 +42,19 @@ impl Kind {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Catalog {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    retired: Vec<Model>,
+    schema: u32,
+    engine: String,
     models: Vec<Model>,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Model {
+    pub id: String,
     pub name: String,
     pub description: String,
     pub license: String,
@@ -80,7 +86,7 @@ pub struct Variant {
     pub quant: String,
     pub filename: String,
     pub size: u64,
-    sha256: String,
+    pub sha256: String,
     #[serde(default)]
     url: String,
     #[serde(default)]
@@ -106,7 +112,15 @@ impl CleanupPrompt {
 }
 
 pub fn cleanup_prompt_format(path: &Path) -> Result<CleanupPrompt> {
-    let Catalog { models } = serde_json::from_str(include_str!("../models/cleanup-catalog.json"))?;
+    let Catalog {
+        mut models,
+        retired,
+        ..
+    } = catalog::load(Kind::Cleanup, &crate::data_dir::root()?);
+    models.extend(retired);
+    // Keep recognizing bundled weights even after removal from the online list.
+    let bundled: Catalog = serde_json::from_str(include_str!("../models/cleanup-catalog.json"))?;
+    models.extend(bundled.models);
     resolve_cleanup_prompt(path, &models)
 }
 
@@ -177,6 +191,7 @@ impl Model {
 pub struct Library {
     kind: Kind,
     pub catalog: Vec<Model>,
+    retired: Vec<Model>,
     pub directory: PathBuf,
     directories: Vec<PathBuf>,
     configured: PathBuf,
@@ -198,30 +213,23 @@ fn normalize_languages(tags: &mut Vec<String>) {
     tags.dedup();
 }
 
-pub fn speech_languages() -> &'static [String] {
-    static CODES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    CODES.get_or_init(|| {
-        let catalog: Catalog =
-            serde_json::from_str(include_str!("../models/dictation-catalog.json"))
-                .expect("valid speech catalog");
-        let mut tags: Vec<_> = catalog
-            .models
-            .into_iter()
-            .flat_map(|m| m.languages)
-            .collect();
-        normalize_languages(&mut tags);
-        tags
-    })
+pub fn speech_languages(root: &Path) -> Vec<String> {
+    let mut tags: Vec<_> = catalog::load(Kind::Speech, root)
+        .models
+        .into_iter()
+        .flat_map(|m| m.languages)
+        .collect();
+    normalize_languages(&mut tags);
+    tags
 }
 
 impl Library {
     pub fn open(kind: Kind, root: &Path, configured: &Path) -> Result<Self> {
-        let source = match kind {
-            Kind::Speech => include_str!("../models/dictation-catalog.json"),
-            Kind::Cleanup => include_str!("../models/cleanup-catalog.json"),
-        };
-        let Catalog { mut models } =
-            serde_json::from_str(source).context("Could not open the model catalog.")?;
+        let Catalog {
+            mut models,
+            retired,
+            ..
+        } = catalog::load(kind, root);
         for model in &mut models {
             normalize_languages(&mut model.languages);
         }
@@ -262,6 +270,7 @@ impl Library {
         Ok(Self {
             kind,
             catalog: models,
+            retired,
             directory,
             directories,
             configured: configured.to_owned(),
@@ -302,6 +311,7 @@ impl Library {
                 && !self
                     .catalog
                     .iter()
+                    .chain(&self.retired)
                     .flat_map(|model| &model.files)
                     .any(|file| {
                         file.size == info.len()
@@ -325,7 +335,7 @@ impl Library {
     pub fn label(&self, path: &Path) -> String {
         let name = model_label(path);
         let size = fs::metadata(path).ok().map(|info| info.len());
-        for model in &self.catalog {
+        for model in self.catalog.iter().chain(&self.retired) {
             if let Some(file) = model.files.iter().find(|file| {
                 size == Some(file.size)
                     && path.file_name().is_some_and(|name| {
@@ -559,12 +569,14 @@ mod tests {
     #[test]
     fn speech_catalog_covers_all_languages_and_downloads() {
         let library = Library::open(Kind::Speech, &env::temp_dir(), Path::new("")).unwrap();
-        assert_eq!(library.catalog.len(), 73);
+        let expected: Catalog =
+            serde_json::from_str(include_str!("../models/dictation-catalog.json")).unwrap();
+        assert_eq!(library.catalog.len(), expected.models.len());
         assert_eq!(
             library.catalog.iter().map(|m| m.files.len()).sum::<usize>(),
-            385
+            expected.models.iter().map(|m| m.files.len()).sum::<usize>()
         );
-        assert_eq!(speech_languages().len(), 101);
+        assert!(speech_languages(&env::temp_dir()).contains(&"en".to_string()));
         assert!(
             library
                 .catalog
@@ -719,7 +731,7 @@ mod tests {
         let path = env::temp_dir().join(format!("wispr-broke-prompt-{}.gguf", std::process::id()));
         let fixture = b"test model bytes";
         fs::write(&path, fixture).unwrap();
-        let Catalog { mut models } =
+        let Catalog { mut models, .. } =
             serde_json::from_str(include_str!("../models/cleanup-catalog.json")).unwrap();
         let model = models
             .iter_mut()

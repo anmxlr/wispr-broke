@@ -168,7 +168,7 @@ fn kind(payload: &Value) -> Result<models::Kind> {
 
 fn snapshot(settings: &Settings) -> Value {
     json!({
-        "speechLanguages": models::speech_languages(),
+        "speechLanguages": models::speech_languages(&settings.root),
         "engines": {
             "cpu": models::runtime::installed(&settings.root,"cpu"),
             "gpu": models::runtime::installed(&settings.root,"gpu"),
@@ -343,6 +343,11 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
             Path::new(payload["path"].as_str().context("Choose a WAV file.")?),
             None,
         ),
+        "refresh_catalog" => {
+            let kind = kind(&payload)?;
+            let count = models::catalog::refresh(kind, &settings.root)?;
+            Ok(json!({"count":count,"speechLanguages":models::speech_languages(&settings.root)}))
+        }
         "models" => {
             let kind = kind(&payload)?;
             let configured = if kind == models::Kind::Speech {
@@ -358,7 +363,7 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
             let installed = library.installed();
             let catalog: Vec<_> = library.catalog.iter().enumerate().map(|(index, model)| json!({
                 "index": index, "model": model, "sourceUrl": model.source_url(),
-                "variants": model.files.iter().map(|file| json!({"quant": file.quant, "size": file.size, "path": library.find_variant(file)})).collect::<Vec<_>>()
+                "variants": model.files.iter().map(|file| json!({"sha256":file.sha256,"quant": file.quant, "size": file.size, "path": library.find_variant(file)})).collect::<Vec<_>>()
             })).collect();
             let downloading = backend
                 .download
@@ -408,6 +413,10 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
                 .catalog
                 .get(payload["model"].as_u64().context("Choose a model.")? as usize)
                 .context("Choose a model.")?;
+            ensure!(
+                payload["id"] == model.id,
+                "Model list changed. Refresh the list and try again."
+            );
             let url = model
                 .source_url()
                 .context("This model has no published source link.")?;
@@ -422,15 +431,21 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
                 .map_err(|_| anyhow::anyhow!("Download is busy."))?;
             ensure!(slot.is_none(), "A model is already downloading.");
             let library = models::Library::open(kind, &settings.root, Path::new(""))?;
-            *slot = Some((
-                kind,
-                library.download(
-                    payload["model"].as_u64().context("Choose a model.")? as usize,
-                    payload["variant"]
-                        .as_u64()
-                        .context("Choose a quantization.")? as usize,
-                )?,
-            ));
+            let index = payload["model"].as_u64().context("Choose a model.")? as usize;
+            let variant = payload["variant"]
+                .as_u64()
+                .context("Choose a quantization.")? as usize;
+            ensure!(
+                library
+                    .catalog
+                    .get(index)
+                    .is_some_and(|m| payload["id"] == m.id
+                        && m.files
+                            .get(variant)
+                            .is_some_and(|f| payload["sha256"] == f.sha256)),
+                "Model list changed. Refresh the list and try again."
+            );
+            *slot = Some((kind, library.download(index, variant)?));
             Ok(Value::Null)
         }
         "download_poll" => {
