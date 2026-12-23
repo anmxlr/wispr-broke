@@ -2,6 +2,10 @@ name: Stage desktop installers
 on:
   workflow_dispatch:
     inputs:
+      linux_only:
+        description: Stage Linux packages only, without building or publishing any Mac assets
+        type: boolean
+        default: false
       standard:
         description: Native desktop checks run ID from main
         type: string
@@ -19,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+        os: ${{ fromJSON(inputs.linux_only && '["ubuntu-24.04","ubuntu-24.04-arm"]' || '["macos-15","macos-15-intel","ubuntu-24.04","ubuntu-24.04-arm"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -81,13 +85,23 @@ jobs:
           set -euo pipefail
           version=$(awk -F'"' '/^version = /{print $2; exit}' native/Cargo.toml)
           tag="desktop-v$version"
-          for os in macos-15 macos-15-intel ubuntu-24.04 ubuntu-24.04-arm; do
+          systems=(ubuntu-24.04 ubuntu-24.04-arm)
+          archives=(wispr-broke-linux-{x64,arm64}.tar.gz)
+          installers=(wispr-broke-linux-{x64,arm64}.{AppImage,deb,rpm})
+          platforms="Linux"
+          if [[ "${{ inputs.linux_only }}" != true ]]; then
+            systems+=(macos-15 macos-15-intel)
+            archives+=(wispr-broke-macos-{arm64,x64}.zip)
+            installers+=(wispr-broke-macos-{arm64,x64}.dmg)
+            platforms="macOS and Linux"
+          fi
+          for os in "${systems[@]}"; do
             gh run download "$GITHUB_RUN_ID" -n "packages-$os"
           done
-          sha256sum wispr-broke-macos-{arm64,x64}.zip wispr-broke-linux-{x64,arm64}.tar.gz > SHA256SUMS
-          sha256sum wispr-broke-macos-{arm64,x64}.dmg wispr-broke-linux-{x64,arm64}.{AppImage,deb,rpm} > SHA256SUMS-installers
+          sha256sum "${archives[@]}" > SHA256SUMS
+          sha256sum "${installers[@]}" > SHA256SUMS-installers
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --draft --latest=false --target "$GITHUB_SHA" --title "Wispr Broke v$version for macOS and Linux" --notes-file native/README.md
+            gh release create "$tag" --draft --latest=false --target "$GITHUB_SHA" --title "Wispr Broke v$version for $platforms" --notes-file native/README.md
           fi
           gh release view "$tag" --json isDraft,targetCommitish | jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish==$sha'
           for file in SHA256SUMS SHA256SUMS-installers $(awk '{print $2}' SHA256SUMS SHA256SUMS-installers); do
