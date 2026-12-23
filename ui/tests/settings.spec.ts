@@ -40,7 +40,8 @@ test.beforeEach(async ({ page }) => {
         longAudioChunking: true,
         customWords: [],
         appendTrailingSpace: false,
-        historyLimit: 5,
+        historyLimit:
+          new URL(location.href).searchParams.get("history") === "off" ? 0 : 5,
         appTheme: "dark",
       },
     };
@@ -62,7 +63,11 @@ test.beforeEach(async ({ page }) => {
     ];
     let downloadKind = "";
     Object.defineProperty(window, "__TAURI_INTERNALS__", {
-      value: { convertFileSrc: () => "/test-recording.wav" },
+      value: {
+        convertFileSrc: () => "/test-recording.wav",
+        invoke: async (cmd: string) =>
+          cmd === "plugin:dialog|open" ? "/test-recording.wav" : null,
+      },
     });
     window.__WISPR_BROKE_TEST_API__ = async (
       action: string,
@@ -91,6 +96,8 @@ test.beforeEach(async ({ page }) => {
         localStorage.setItem("test-settings", JSON.stringify(snapshot));
         return structuredClone(snapshot);
       }
+      if (action === "transcribe_file")
+        return { text: "Temporary file transcription" };
       if (action === "history") return history;
       if (action === "history_favorite") {
         history = history.map((item) => ({
@@ -1224,3 +1231,16 @@ for (const platform of ["linux", "macos"]) {
     },
   );
 }
+
+test("WAV imports remain readable with history off", async ({ page }) => {
+  await page.goto("/?history=off");
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  const text = page.getByText("Temporary file transcription");
+  await page.getByRole("button", { name: "Transcribe file" }).click();
+  await expect(text).toBeVisible();
+  await page
+    .getByRole("button", { name: "Dismiss", exact: true })
+    .first()
+    .click();
+  await expect(text).toHaveCount(0);
+});

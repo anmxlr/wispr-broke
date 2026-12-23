@@ -1104,6 +1104,7 @@ function HistoryPage({
   notify: (text: string) => void;
   limit: number;
 }) {
+  const [temporaryText, setTemporaryText] = useState("");
   const [items, setItems] = useState<HistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
@@ -1141,7 +1142,8 @@ function HistoryPage({
       const path = await chooseFile("wav");
       if (!path) return;
       setBusy("import");
-      await api("transcribe_file", { path });
+      const result = await api<{ text: string }>("transcribe_file", { path });
+      setTemporaryText(limit === 0 ? result.text : "");
       await reload();
       notify("Audio transcribed");
     } catch (error) {
@@ -1172,12 +1174,29 @@ function HistoryPage({
           </button>
         </div>
       </div>
+      {temporaryText && (
+        <Section
+          title="Unsaved transcript"
+          action={<button onClick={() => setTemporaryText("")}>Dismiss</button>}
+        >
+          <p
+            style={{
+              whiteSpace: "pre-wrap",
+              overflowWrap: "anywhere",
+              userSelect: "text",
+            }}
+          >
+            {temporaryText}
+          </p>
+          <p>History is off. Copy this text before leaving this tab.</p>
+        </Section>
+      )}
       {loading ? (
         <div className="empty-state">
           <LoaderCircle className="spinning" />
           Loading history…
         </div>
-      ) : items.length === 0 ? (
+      ) : !items.length && temporaryText ? null : items.length === 0 ? (
         <div className="empty-state panel">
           <History size={32} />
           <h2>Your words will appear here</h2>
