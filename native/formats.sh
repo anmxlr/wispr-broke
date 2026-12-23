@@ -12,10 +12,7 @@ if [[ $(uname) == Darwin ]]; then
   app="image/Wispr Broke.app"
   codesign --verify --deep --strict "$app"
   lipo "$app/Contents/MacOS/wispr-broke" -verify_arch "$(uname -m)"
-  ln -s /Applications image/Applications
-  file="packages/wispr-broke-macos-$arch.dmg"
-  hdiutil create -volname "Wispr Broke" -srcfolder image -format UDZO "$file"
-  hdiutil verify "$file"
+  bash native/sign-macos.sh "wispr-broke-macos-$arch.zip" "packages/wispr-broke-macos-$arch.dmg"
   exit
 fi
 cpu=$(uname -m)
