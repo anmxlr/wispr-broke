@@ -12,6 +12,14 @@ if [[ $(uname) == Darwin ]]; then
   bin="$app/Contents/MacOS"
   resources="$app/Contents/Resources"
   mkdir -p "$bin" "$resources"
+  iconset=out/WisprBroke.iconset
+  mkdir -p "$iconset"
+  for size in 16 32 128 256 512; do
+    cp "icons/png/app-icon-dark-$size.png" "$iconset/icon_${size}x${size}.png"
+    cp "icons/png/app-icon-dark-$((size * 2)).png" "$iconset/icon_${size}x${size}@2x.png"
+  done
+  iconutil -c icns "$iconset" -o "$resources/WisprBroke.icns"
+  test -s "$resources/WisprBroke.icns"
   version=$(awk -F'"' '/^version = /{print $2; exit}' native/Cargo.toml)
   version=${version%%-*}
   cat > "$app/Contents/Info.plist" <<PLIST
@@ -20,12 +28,14 @@ if [[ $(uname) == Darwin ]]; then
 <key>CFBundleIdentifier</key><string>com.wisprbroke.desktop</string>
 <key>CFBundleExecutable</key><string>wispr-broke</string>
 <key>CFBundleName</key><string>Wispr Broke</string>
+<key>CFBundleIconFile</key><string>WisprBroke.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>$version</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>NSMicrophoneUsageDescription</key><string>Record speech for offline dictation.</string>
 </dict></plist>
 PLIST
+  plutil -lint "$app/Contents/Info.plist"
 else
   bin="out/wispr-broke"
   resources="$bin"
