@@ -18,10 +18,12 @@ Windows-specific. Mac and Linux use the bundled CPU cleanup worker.
 
 ## Installation
 
-- **Apple Silicon Mac** - Unzip and move Wispr Broke to Applications.
-  The app is ad hoc signed and not Apple-notarized. Gatekeeper may block
-  launch. Grant microphone access for recording and Accessibility access
-  only if you want automatic typing.
+- **Mac (Apple Silicon or Intel)** - Open the DMG and drag Wispr Broke into
+  Applications. For ZIP downloads, extract the app and move it to Applications.
+  Launch from Applications. Grant microphone access for dictation and
+  Accessibility access only if you want automatic typing.
+  Local builds and test archives use ad hoc signing and may trigger Gatekeeper.
+  Only the installer staging workflow signs and notarizes release downloads.
 - **Ubuntu 24.04 x64** - Extract the whole archive, install libxdo3,
   libwebkit2gtk-4.1-0, curl and xdg-utils, then
   run ./wispr-broke from the extracted folder. Use X11 for global
