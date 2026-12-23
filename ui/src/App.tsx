@@ -652,98 +652,130 @@ export default function App() {
         <>
           <div className="split">
             <div>
-              <Section title="App" icon={Monitor}>
-                {windows && (
-                  <>
-                    {" "}
-                    {toggleRow(
-                      "startHidden",
-                      "Start hidden",
-                      "Start Wispr Broke in the tray with Settings closed.",
-                    )}
-                    {toggleRow(
-                      "launchOnStartup",
-                      "Launch on startup",
-                      "Start Wispr Broke when you sign in to Windows.",
-                    )}
-                    {toggleRow(
-                      "showTrayIcon",
-                      "Show tray icon",
-                      "Keep Wispr Broke accessible from the Windows notification area.",
-                    )}
-                    {selectRow(
-                      "overlay",
-                      "Overlay",
-                      [
-                        ["live", "Live"],
-                        ["status", "Status only"],
-                        ["hidden", "Hidden"],
-                      ],
-                      "Show live words, status messages, or hide the notch.",
-                    )}
-                    {selectRow(
-                      "overlayPosition",
-                      "Overlay position",
-                      [
-                        ["top", "Top"],
-                        ["bottom", "Bottom"],
-                      ],
-                      "Position the notch at the top or bottom of your screen.",
-                    )}
-                    <Row
-                      label="Notch transparency"
-                      help="Fade the black background while keeping the waveform and text visible. At 0% the background is solid."
+              {windows && (
+                <Section title="App" icon={Monitor}>
+                  {toggleRow(
+                    "startHidden",
+                    "Start hidden",
+                    "Start Wispr Broke in the tray with Settings closed.",
+                  )}
+                  {toggleRow(
+                    "launchOnStartup",
+                    "Launch on startup",
+                    "Start Wispr Broke when you sign in to Windows.",
+                  )}
+                  {toggleRow(
+                    "showTrayIcon",
+                    "Show tray icon",
+                    "Keep Wispr Broke accessible from the Windows notification area.",
+                  )}
+                  {selectRow(
+                    "overlay",
+                    "Overlay",
+                    [
+                      ["live", "Live"],
+                      ["status", "Status only"],
+                      ["hidden", "Hidden"],
+                    ],
+                    "Show live words, status messages, or hide the notch.",
+                  )}
+                  {selectRow(
+                    "overlayPosition",
+                    "Overlay position",
+                    [
+                      ["top", "Top"],
+                      ["bottom", "Bottom"],
+                    ],
+                    "Position the notch at the top or bottom of your screen.",
+                  )}
+                  <Row
+                    label="Notch transparency"
+                    help="Fade the black background while keeping the waveform and text visible. At 0% the background is solid."
+                    disabled={p.overlay === "hidden"}
+                  >
+                    <input
+                      aria-label="Notch transparency"
+                      className="range"
+                      type="range"
+                      min="0"
+                      max="100"
                       disabled={p.overlay === "hidden"}
-                    >
-                      <input
-                        aria-label="Notch transparency"
-                        className="range"
-                        type="range"
-                        min="0"
-                        max="100"
-                        disabled={p.overlay === "hidden"}
-                        value={p.notchTransparency}
-                        aria-valuetext={String(p.notchTransparency) + "%"}
-                        onChange={(event) =>
-                          update(
-                            "notchTransparency",
-                            Number(event.target.value),
-                          )
-                        }
-                        style={
-                          {
-                            "--range-progress":
-                              String(p.notchTransparency) + "%",
-                          } as React.CSSProperties
-                        }
-                      />
-                      <output className="volume-value">
-                        {p.notchTransparency}%
-                      </output>
-                    </Row>
-                  </>
-                )}
-                {selectRow(
-                  "unloadMinutes",
-                  "Unload models",
-                  [
-                    ["0", "Never"],
-                    ["1", "After 1 minute"],
-                    ["5", "After 5 minutes"],
-                    ["15", "After 15 minutes"],
-                    ["30", "After 30 minutes"],
-                    ["60", "After 1 hour"],
-                    ...(![0, 1, 5, 15, 30, 60].includes(p.unloadMinutes)
-                      ? [
-                          [
-                            String(p.unloadMinutes),
-                            `After ${p.unloadMinutes} minutes`,
-                          ] as [string, string],
-                        ]
-                      : []),
-                  ],
-                  "Unload inactive models to release memory. Reloading adds a delay to the next request.",
-                )}
+                      value={p.notchTransparency}
+                      aria-valuetext={String(p.notchTransparency) + "%"}
+                      onChange={(event) =>
+                        update("notchTransparency", Number(event.target.value))
+                      }
+                      style={
+                        {
+                          "--range-progress": String(p.notchTransparency) + "%",
+                        } as React.CSSProperties
+                      }
+                    />
+                    <output className="volume-value">
+                      {p.notchTransparency}%
+                    </output>
+                  </Row>
+                </Section>
+              )}
+              <Section title="Performance">
+                <Row
+                  label="Performance profile"
+                  detail={
+                    {
+                      efficiency: windows
+                        ? "Load on demand. Release speech after 1 minute and cleanup after 30 seconds."
+                        : "Load speech on demand and release it after 1 minute.",
+                      balanced: windows
+                        ? "Preload speech. Release speech after 10 minutes and cleanup after 3 minutes."
+                        : "Preload speech and release it after 10 minutes.",
+                      performance: windows
+                        ? "Preload both models and keep them in memory."
+                        : "Keep the speech model ready in memory.",
+                      custom: windows
+                        ? "Choose how long to keep inactive models in memory."
+                        : "Choose how long to keep speech in memory.",
+                    }[p.performanceProfile]
+                  }
+                >
+                  <Dropdown
+                    label="Performance profile"
+                    value={p.performanceProfile}
+                    onChange={(value) =>
+                      update(
+                        "performanceProfile",
+                        value as Preferences["performanceProfile"],
+                      )
+                    }
+                    options={options([
+                      ["efficiency", "Efficiency"],
+                      ["balanced", "Balanced"],
+                      ["performance", "Performance"],
+                      ["custom", "Custom"],
+                    ])}
+                  />
+                </Row>
+                {p.performanceProfile === "custom" &&
+                  selectRow(
+                    "unloadMinutes",
+                    "Unload models",
+                    [
+                      ["0", "Never"],
+                      ["1", "After 1 minute"],
+                      ["5", "After 5 minutes"],
+                      ["15", "After 15 minutes"],
+                      ["30", "After 30 minutes"],
+                      ["60", "After 1 hour"],
+                      ...(![0, 1, 5, 15, 30, 60].includes(p.unloadMinutes)
+                        ? [
+                            [
+                              String(p.unloadMinutes),
+                              `After ${p.unloadMinutes} minutes`,
+                            ] as [string, string],
+                          ]
+                        : []),
+                    ],
+                    "Unload inactive models to release memory. Reloading adds a delay to the next request.",
+                  )}
               </Section>
               <Section title="History" icon={Archive}>
                 <Row

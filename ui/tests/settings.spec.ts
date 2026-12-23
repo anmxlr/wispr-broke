@@ -32,7 +32,8 @@ test.beforeEach(async ({ page }) => {
         overlay: "live",
         overlayPosition: "top",
         notchTransparency: 0,
-        unloadMinutes: 0,
+        performanceProfile: "balanced",
+        unloadMinutes: 5,
         pasteMethod: "direct",
         clipboardHandling: "restore",
         autoSubmit: "off",
@@ -1243,4 +1244,38 @@ test("WAV imports remain readable with history off", async ({ page }) => {
     .first()
     .click();
   await expect(text).toHaveCount(0);
+});
+
+test("performance profiles autosave and preserve the custom timeout", async ({
+  page,
+}) => {
+  const advanced = () =>
+    page.getByRole("button", { name: "Advanced", exact: true }).click();
+  await advanced();
+  const profile = page.getByRole("combobox", { name: "Performance profile" });
+  await expect(profile).toHaveText("Balanced");
+  await profile.click();
+  await page.getByRole("option", { name: "Custom" }).click();
+  const timer = page.getByRole("combobox", { name: "Unload models" });
+  await expect(timer).toHaveText("After 5 minutes");
+  await timer.click();
+  await page.getByRole("option", { name: "After 15 minutes" }).click();
+  await profile.click();
+  await page.getByRole("option", { name: "Efficiency" }).click();
+  await expect(timer).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(localStorage.getItem("test-settings") || "{}").preferences
+            ?.performanceProfile,
+      ),
+    )
+    .toBe("efficiency");
+  await page.reload();
+  await advanced();
+  await expect(profile).toHaveText("Efficiency");
+  await profile.click();
+  await page.getByRole("option", { name: "Custom" }).click();
+  await expect(timer).toHaveText("After 15 minutes");
 });

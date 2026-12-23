@@ -65,6 +65,25 @@ on your hardware and the model you choose.
 
 ![Cleanup settings with the local engine selector and available models](docs/screenshots/cleanup.png)
 
+## Performance profiles
+
+In builds with **Settings > Advanced > Performance**, choose a profile based on
+how often you dictate. Existing installations keep their previous unload timer
+under Custom. New installations start on Balanced.
+
+| Profile | Speech | Windows cleanup |
+|---|---|---|
+| Efficiency | Load on demand, release after 1 minute | Load on demand, release after 30 seconds |
+| Balanced | Preload, release after 10 minutes | Load on demand, release after 3 minutes |
+| Performance | Preload and keep ready | Preload and keep ready |
+| Custom | Preload, use your timer | Use your timer, preload when set to Never |
+
+The Windows app can start cleanup while you speak. Mac and Linux run a CPU
+cleanup worker per request and release it afterwards. Windows and Linux may
+release timed idle models early under memory pressure. An active inference
+request finishes before its model can be released. Preloading uses more
+memory and can shorten the wait for a first result.
+
 ## Refresh model lists
 
 Windows and Linux v0.1.7 share Settings with the macOS development build.

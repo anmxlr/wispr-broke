@@ -25,6 +25,7 @@ export interface Preferences {
   overlay: string;
   notchTransparency: number;
   overlayPosition: string;
+  performanceProfile: "efficiency" | "balanced" | "performance" | "custom";
   unloadMinutes: number;
   pasteMethod: string;
   clipboardHandling: string;
