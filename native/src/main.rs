@@ -72,6 +72,7 @@ struct App {
 }
 impl App {
     fn bind(&mut self) {
+        self.held = None;
         let Some(manager) = &self.manager else { return };
         for (key, _) in self.shortcuts.drain(..) {
             let _ = manager.unregister(key);
