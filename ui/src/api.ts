@@ -167,5 +167,7 @@ export function sizeLabel(bytes: number) {
     : `${Math.round(bytes / 1e6)} MB`;
 }
 export function samePath(a: string, b: string) {
-  return a.toLowerCase() === b.toLowerCase();
+  return a.startsWith("/") || b.startsWith("/")
+    ? a === b
+    : a.toLowerCase() === b.toLowerCase();
 }
