@@ -8,7 +8,7 @@ on:
         options: [cleanup, speech]
         required: true
       link:
-        description: Public Hugging Face GGUF link (leave blank to remove)
+        description: Public Hugging Face GGUF URL or owner/repo (leave blank to remove)
         type: string
       name:
         description: Display name (optional)
@@ -59,7 +59,8 @@ jobs:
           if [[ -n "$REMOVE" && -z "$LINK" ]]; then
             python3 scripts/model-catalog.py "$KIND" --remove="$REMOVE"
           elif [[ -n "$LINK" && -z "$REMOVE" ]]; then
-            python3 scripts/model-catalog.py "$KIND" --name="$NAME" --description="$DESCRIPTION" --languages="$LANGUAGES" --prompt-format="$PROMPT" -- "$LINK"
+            # Keep both positionals together for Python 3.10-3.13 argparse.
+            python3 scripts/model-catalog.py --name="$NAME" --description="$DESCRIPTION" --languages="$LANGUAGES" --prompt-format="$PROMPT" -- "$KIND" "$LINK"
           else
             echo 'Provide either a Hugging Face link or a model ID to remove.'
             exit 1

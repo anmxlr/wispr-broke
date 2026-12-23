@@ -57,6 +57,16 @@ class CatalogTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             build()
 
+    def test_short_repository_uses_public_hugging_face_only(self):
+        self.args.link = " anmxlr/wisprbroke-qwen3-0.6B "
+        model = editor.build(self.args, lambda *_: self.info)
+        self.assertEqual(model["repository"], "anmxlr/wisprbroke-qwen3-0.6B")
+        self.assertTrue(model["files"][0]["url"].startswith(
+            "https://huggingface.co/anmxlr/wisprbroke-qwen3-0.6B/resolve/"))
+        for invalid in ["../model", "example.org/model", "a/b/c", "a/..", "//a/b"]:
+            with self.assertRaises(ValueError):
+                editor.parse_link(invalid)
+
     def test_reject_external_or_ambiguous_links(self):
         for link in ["http://huggingface.co/a/b", "https://other.example/a/b",
                      "https://huggingface.co/a/b/resolve/main/../bad.gguf",

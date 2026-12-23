@@ -18,9 +18,12 @@ def require(ok, reason):
 
 
 def parse_link(link):
-    url = urlsplit(link.strip())
+    link = link.strip()
+    if re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+/?", link):
+        link = "https://huggingface.co/" + link
+    url = urlsplit(link)
     require(url.scheme == "https" and url.netloc == "huggingface.co",
-            "Use a public https://huggingface.co/ link.")
+            "Use a public Hugging Face URL or owner/repository.")
     parts = unquote(url.path).strip("/").split("/")
     require(len(parts) >= 2 and all(re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,179}", s)
                                     and not s.endswith(".") for s in parts), "Invalid repository or file path.")

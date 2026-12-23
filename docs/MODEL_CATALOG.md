@@ -3,7 +3,7 @@
 ## Add a model on GitHub
 
 1. Open **Actions > Manage model catalog > Run workflow** on the main branch of anmxlr/wispr-broke.
-2. Choose **cleanup** or **speech**. Paste the public Hugging Face link to a single GGUF file. Both blob and resolve links work. A repository link works when there is exactly one GGUF.
+2. Choose **cleanup** or **speech**. Paste the public Hugging Face link to a single GGUF file. Both blob and resolve links work. A repository link or short `owner/repo` ID works when there is exactly one GGUF.
 3. Set a display name and short description. For speech, enter the supported language codes, such as `en,hi`. For cleanup, choose the trained prompt format, usually `chatml` for Wispr Broke weights.
 4. Run the workflow. It updates the corresponding JSON file on main. GitHub may cache the previous file for a few minutes.
 5. In a desktop build with catalog refresh support, open **Settings > Models > Transcriber** or **Cleanup** and choose **Refresh list**. Search for the model, choose **Download**, then **Select**. Check your language filter if the new entry is hidden.
