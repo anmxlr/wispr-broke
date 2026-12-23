@@ -1882,3 +1882,41 @@ button.language-chip:hover:not(:disabled) {
   margin-top: 4px;
   font-size: 13px;
 }
+
+.filter-options {
+  margin: 6px;
+  width: calc(100% - 12px);
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+}
+.empty-options {
+  padding: 12px;
+  color: var(--muted);
+}
+.switch-thumb {
+  transition:
+    transform 180ms cubic-bezier(0.2, 0.85, 0.35, 1),
+    background-color 130ms;
+}
+.switch {
+  transition: background-color 140ms;
+}
+.footer-message:has(.saved) {
+  color: var(--text);
+}
+.saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  animation: enter 160ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .saved {
+    animation: none;
+  }
+  .switch,
+  .switch-thumb {
+    transition: none;
+  }
+}

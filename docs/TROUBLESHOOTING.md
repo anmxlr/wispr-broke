@@ -21,7 +21,7 @@ hidden or hide its tray icon. Verify that WebView2 is installed.
 
 ## Shortcut does not start dictation
 
-Finish or cancel shortcut capture in General. Otherwise shortcuts remain active
+Finish or cancel shortcut capture in Shortcuts. Otherwise shortcuts remain active
 while Settings is open. If another app owns the combination, choose a different
 one. A bare modifier is invalid.
 

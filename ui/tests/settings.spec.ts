@@ -87,6 +87,12 @@ test.beforeEach(async ({ page }) => {
       if (action === "devices")
         return {
           inputs: [
+            ...Array.from({ length: 6 }, (_, i) => ({
+              id: "usb" + i,
+              name: "USB Mic " + i,
+              channels: 2,
+              isDefault: false,
+            })),
             {
               id: "mic-1",
               name: "Studio microphone",
@@ -1330,5 +1336,21 @@ test("sidebar search opens performance and dictionary without resetting preferen
   await expect(page.getByText("Test GPU")).toBeVisible();
   await search.fill("custom words");
   await search.press("Enter");
-  await expect(page.getByText("Custom words", { exact: true })).toBeVisible();
+  await expect(
+    page.locator(".row-label").filter({ hasText: "Custom words" }),
+  ).toBeVisible();
+});
+
+test("long device menus filter without changing the saved selection until confirmed", async ({
+  page,
+}) => {
+  const mic = page.getByRole("combobox", { name: "Microphone", exact: true });
+  await mic.click();
+  const filter = page.getByRole("searchbox", { name: "Filter Microphone" });
+  await filter.fill("USB Mic 4");
+  await expect(page.getByRole("option")).toHaveCount(1);
+  await filter.press("Enter");
+  await expect(mic).toHaveText("USB Mic 4");
+  await mic.click();
+  await expect(filter).toHaveValue("");
 });

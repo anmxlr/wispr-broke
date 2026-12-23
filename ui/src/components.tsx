@@ -94,8 +94,14 @@ export function Dropdown({
   disabled?: boolean;
   compact?: boolean;
 }) {
+  const [query, setQuery] = useState("");
+  const searchable = options.length >= 7;
+  const matches = options.filter((o) =>
+    o.label.toLowerCase().includes(query.trim().toLowerCase()),
+  );
   return (
     <Select.Root
+      onOpenChange={() => setQuery("")}
       value={String(value)}
       onValueChange={onChange}
       disabled={disabled}
@@ -104,7 +110,9 @@ export function Dropdown({
         aria-label={label}
         className={`select-trigger${compact ? " compact" : ""}`}
       >
-        <Select.Value />
+        <Select.Value>
+          {options.find((o) => o.value === String(value))?.label}
+        </Select.Value>
         <Select.Icon>
           <ChevronDown size={16} />
         </Select.Icon>
@@ -116,11 +124,40 @@ export function Dropdown({
           collisionPadding={12}
           className="select-content"
         >
+          {searchable && (
+            <input
+              className="filter-options"
+              type="search"
+              placeholder="Filter options"
+              aria-label={"Filter " + label}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" || e.key === "Tab") return;
+                e.stopPropagation();
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  e.currentTarget.parentElement
+                    ?.querySelector<HTMLElement>('[role="option"]')
+                    ?.focus();
+                }
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  e.currentTarget.parentElement
+                    ?.querySelector<HTMLElement>('[role="option"]')
+                    ?.click();
+                }
+              }}
+            />
+          )}
+          {!matches.length && (
+            <p className="empty-options">No matching options</p>
+          )}
           <Select.ScrollUpButton className="select-scroll">
             <ChevronUp size={14} />
           </Select.ScrollUpButton>
           <Select.Viewport className="select-viewport">
-            {options.map((option) => (
+            {matches.map((option) => (
               <Select.Item
                 key={option.value}
                 value={option.value}

@@ -1275,11 +1275,17 @@ export default function App() {
             {error ||
               saveStatus.error ||
               notice ||
-              (saveStatus.state === "pending" || saveStatus.state === "saving"
-                ? "Saving…"
-                : saveStatus.state === "saved"
-                  ? "Saved automatically"
-                  : "Changes save automatically")}
+              (saveStatus.state === "pending" ||
+              saveStatus.state === "saving" ? (
+                "Saving…"
+              ) : saveStatus.state === "saved" ? (
+                <span className="saved">
+                  <Check size={13} />
+                  Saved automatically
+                </span>
+              ) : (
+                "Changes save automatically"
+              ))}
           </div>
           <CreatorLink onOpen={() => openLocation("creator")} />
         </footer>
