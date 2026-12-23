@@ -11,7 +11,6 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc,
     },
 };
 use tauri::Manager;
@@ -558,20 +557,22 @@ fn transcribe(
     path: &Path,
     entry: Option<history::Entry>,
 ) -> Result<Value> {
-    let samples = history::read_wav(path)?;
-    let (tx, rx) = mpsc::channel();
-    for chunk in samples.chunks(audio::CHUNK) {
-        tx.send(Ok(chunk.to_vec()))?;
-    }
-    drop(tx);
+    let samples = Arc::new(history::read_wav(path)?);
+    let input = Arc::clone(&samples);
+    let chunks = (0..input.len())
+        .step_by(audio::CHUNK)
+        .map(move |i| Ok(input[i..(i + audio::CHUNK).min(input.len())].to_vec()));
+    // We already own the recording for history. Only GPU fallback needs a replay buffer.
+    let mut preferences = settings.preferences.clone();
+    preferences.history_limit = 0;
     let recognized = backend.speech.run(
         #[cfg(windows)]
         crate::Assets::find()?.worker,
         #[cfg(unix)]
         std::env::current_exe()?.with_file_name("wispr-broke-stt-worker"),
         settings.speech_path(),
-        rx,
-        settings.preferences.clone(),
+        chunks,
+        preferences,
         |_| {},
     )?;
     let original = recognized.text;

@@ -1,7 +1,7 @@
 use anyhow::{Result, ensure};
 
 // Keep one line per request: a blank line is a model stop sequence.
-// Reserve room for the generated text in the server's 2048-token context.
+// Reserve room for the generated text in the server's 1536-token context.
 pub const CHUNK_BYTES: usize = 768;
 pub const RETRY_BYTES: usize = 240;
 

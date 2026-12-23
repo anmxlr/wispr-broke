@@ -131,6 +131,46 @@ pub fn cleanup_prompt_format(path: &Path) -> Result<CleanupPrompt> {
     resolve_cleanup_prompt(path, &models)
 }
 
+// This single-entry cache is only for prompt selection. The download path
+// always computes a fresh digest before accepting a file.
+fn prompt_digest(path: &Path) -> Result<String> {
+    use std::sync::Mutex;
+    struct Entry {
+        path: PathBuf,
+        modified: SystemTime,
+        size: u64,
+        digest: String,
+    }
+    static LAST: Mutex<Option<Entry>> = Mutex::new(None);
+    let info = fs::metadata(path)?;
+    let Ok(modified) = info.modified() else {
+        return file_sha256(path, &AtomicBool::new(false));
+    };
+    // Avoid reusing timestamps in the write window of coarse filesystems.
+    if modified.elapsed().is_ok_and(|age| age.as_secs() >= 2) {
+        if let Ok(slot) = LAST.lock()
+            && let Some(entry) = slot.as_ref()
+            && entry.path == path
+            && entry.size == info.len()
+            && entry.modified == modified
+        {
+            return Ok(entry.digest.clone());
+        }
+        let digest = file_sha256(path, &AtomicBool::new(false))?;
+        if let Ok(mut slot) = LAST.lock() {
+            *slot = Some(Entry {
+                path: path.to_owned(),
+                modified,
+                size: info.len(),
+                digest: digest.clone(),
+            });
+        }
+        Ok(digest)
+    } else {
+        file_sha256(path, &AtomicBool::new(false))
+    }
+}
+
 fn resolve_cleanup_prompt(path: &Path, models: &[Model]) -> Result<CleanupPrompt> {
     let size = fs::metadata(path)?.len();
     let candidates: Vec<_> = models
@@ -146,7 +186,7 @@ fn resolve_cleanup_prompt(path: &Path, models: &[Model]) -> Result<CleanupPrompt
         .collect();
     if !candidates.is_empty() {
         // Resolve by content once when loading the server, including renamed local GGUFs.
-        let hash = file_sha256(path, &AtomicBool::new(false))?;
+        let hash = prompt_digest(path)?;
         for (format, file) in candidates {
             if hash.eq_ignore_ascii_case(&file.sha256) {
                 return Ok(format);

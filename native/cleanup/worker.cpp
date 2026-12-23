@@ -18,14 +18,16 @@ int main(int argc, char **argv) {
     auto *model = llama_model_load_from_file(argv[1], params);
     if (!model) return 2;
     auto *vocab = llama_model_get_vocab(model);
-    auto cp = llama_context_default_params();
-    cp.n_ctx = 2048;
-    cp.n_batch = 1024;
-    auto *ctx = llama_init_from_model(model, cp);
-    if (!ctx) return 3;
-    std::vector<llama_token> tokens(cp.n_batch);
+    std::vector<llama_token> tokens(1024);
     int n = llama_tokenize(vocab, prompt.data(), prompt.size(), tokens.data(), tokens.size(), true, true);
     if (n <= 0) return 4;
+    // Allow the entire prompt plus all 512 generated tokens.
+    auto cp = llama_context_default_params();
+    cp.n_ctx = ((n + 512 + 255) / 256) * 256;
+    cp.n_batch = n < 32 ? 32 : n;
+    cp.n_ubatch = cp.n_batch < 256 ? cp.n_batch : 256;
+    auto *ctx = llama_init_from_model(model, cp);
+    if (!ctx) return 3;
     auto *sampler = llama_sampler_init_greedy();
     auto batch = llama_batch_get_one(tokens.data(), n);
     std::string output;

@@ -409,6 +409,8 @@ pub fn hide(window: HWND) {
         let _ = ShowWindow(window, SW_HIDE);
     }
     *SURFACE.lock().expect("notch state") = None;
+    // Drop the previous transcript and GPU/GDI resources while hidden.
+    CANVAS.with_borrow_mut(|canvas| *canvas = None);
 }
 
 impl Display {
