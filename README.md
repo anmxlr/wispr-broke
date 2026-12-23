@@ -127,7 +127,7 @@ Model deletion leaves shared runtime libraries available for other models.
 
 ## Personal dictionary
 
-Open **Settings > Advanced > Transcription > Custom words**. Add names,
+Open **Settings > Dictionary > Custom words**. Add names,
 acronyms and technical terms you use often, such as `CMInDS` or `WebView2`.
 Supported transcription models use these as vocabulary hints. For an exact
 replacement, such as turning "my email" into an address, use a snippet.
@@ -145,7 +145,7 @@ the expansion as you speak.
 1. Click the tray icon and open **Snippets** in Settings.
 2. Click **Add snippet** and fill in **When I say** and **Insert**. Both fields
    are required. Changes save automatically for your next recording.
-3. Set **Advanced > Overlay** to **Live** to see replacements in the notch.
+3. Set **Appearance > Overlay** to **Live** to see replacements in the notch.
 4. Focus a text field, press **Ctrl+Space** and say your phrase. Finish
    dictation to insert the expanded text.
 

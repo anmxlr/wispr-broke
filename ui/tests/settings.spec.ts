@@ -75,6 +75,12 @@ test.beforeEach(async ({ page }) => {
       payload: unknown,
     ) => {
       const data = payload as Record<string, unknown>;
+      if (action === "resources")
+        return {
+          total: 16 * 2 ** 30,
+          available: 6 * 2 ** 30,
+          gpu: { name: "Test GPU", capacity: 4 * 2 ** 30 },
+        };
       if (action === "load") return snapshot;
       if (action === "install_engine")
         return "C:\\runtime\\" + data.backend + "\\llama-server.exe";
@@ -1310,4 +1316,19 @@ test("performance profiles autosave and preserve the custom timeout", async ({
   await profile.click();
   await page.getByRole("option", { name: "Custom" }).click();
   await expect(timer).toHaveText("After 15 minutes");
+});
+
+test("sidebar search opens performance and dictionary without resetting preferences", async ({
+  page,
+}) => {
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("searchbox", { name: "Search settings" });
+  await expect(search).toBeFocused();
+  await search.fill("ram");
+  await search.press("Enter");
+  await expect(page.getByText("10.0 GiB of 16.0 GiB used")).toBeVisible();
+  await expect(page.getByText("Test GPU")).toBeVisible();
+  await search.fill("custom words");
+  await search.press("Enter");
+  await expect(page.getByText("Custom words", { exact: true })).toBeVisible();
 });

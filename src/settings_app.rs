@@ -206,6 +206,64 @@ fn snapshot(settings: &Settings) -> Value {
     })
 }
 
+#[cfg(windows)]
+fn resources() -> Value {
+    use windows::Win32::{
+        Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1},
+        System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
+    };
+    let mut memory = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    let mut gpu = None;
+    // Only query device capacity. The settings process does not own the inference contexts.
+    unsafe {
+        if GlobalMemoryStatusEx(&mut memory).is_err() {
+            return Value::Null;
+        }
+        if let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() {
+            gpu=(0..).map_while(|i|factory.EnumAdapters1(i).ok())
+                .filter_map(|adapter|adapter.GetDesc1().ok())
+                .filter(|d|d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 ==0)
+                .max_by_key(|d|d.DedicatedVideoMemory)
+                .map(|d|json!({"name":String::from_utf16_lossy(&d.Description).trim_end_matches(char::from(0)), "capacity":d.DedicatedVideoMemory}));
+        }
+    }
+    json!({"total":memory.ullTotalPhys,"available":memory.ullAvailPhys,"gpu":gpu})
+}
+
+#[cfg(target_os = "linux")]
+fn resources() -> Value {
+    let info = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let bytes = |key: &str| {
+        info.lines()
+            .find_map(|line| line.strip_prefix(key))?
+            .split_whitespace()
+            .next()?
+            .parse::<u64>()
+            .ok()?
+            .checked_mul(1024)
+    };
+    json!({"total":bytes("MemTotal:"),"available":bytes("MemAvailable:")})
+}
+
+#[cfg(target_os = "macos")]
+fn resources() -> Value {
+    let total = std::process::Command::new("/usr/sbin/sysctl")
+        .args(["-n", "hw.memsize"])
+        .output()
+        .ok()
+        .and_then(|out| {
+            String::from_utf8(out.stdout)
+                .ok()?
+                .trim()
+                .parse::<u64>()
+                .ok()
+        });
+    json!({"total":total})
+}
+
 fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Result<Value> {
     let settings = backend
         .settings
@@ -214,6 +272,7 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
         .clone();
     match action {
         "load" => Ok(snapshot(&settings)),
+        "resources" => Ok(resources()),
         #[cfg(windows)]
         "install_engine" => Ok(json!(models::runtime::install(
             &settings.root,

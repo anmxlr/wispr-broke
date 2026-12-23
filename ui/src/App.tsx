@@ -199,20 +199,85 @@ const navigation = [
   ],
 ] as const;
 
+interface Resources {
+  total: number;
+  available?: number;
+  gpu?: { name: string; capacity: number };
+}
+function useResources(live = false) {
+  const [stats, setStats] = useState<Resources>();
+  useEffect(() => {
+    let disposed = false;
+    let timer: number | undefined;
+    async function read() {
+      if (disposed) return;
+      const data = await api<Resources>("resources").catch(() => null);
+      if (disposed || !data?.total) return;
+      setStats(data);
+      if (live && data.available != null) timer = window.setTimeout(read, 5000);
+    }
+    void read();
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [live]);
+  return stats;
+}
+function gib(bytes: number) {
+  return (bytes / 2 ** 30).toFixed(1) + " GiB";
+}
 function Dashboard({ draft }: { draft: Snapshot }) {
+  const stats = useResources(true);
+  const used =
+    stats && stats.available != null ? stats.total - stats.available : null;
   return (
-    <Section title="Local processing" icon={Cpu}>
-      <Row label="Transcription" detail={fileName(draft.speechModel)}>
-        On device
-      </Row>
-      <Row label="Cleanup" detail={fileName(draft.enhancerModel)}>
-        {draft.platform && draft.platform !== "windows"
-          ? "CPU"
-          : { auto: "Automatic", cpu: "CPU", gpu: "GPU" }[
-              draft.preferences.cleanupMode ?? "auto"
-            ]}
-      </Row>
-    </Section>
+    <>
+      {stats && (
+        <Section title="This device" icon={Monitor}>
+          <Row
+            label="System memory"
+            detail={
+              used != null
+                ? "Across all apps, refreshed every five seconds."
+                : "Installed memory"
+            }
+          >
+            <div className="memory">
+              {used != null
+                ? gib(used) + " of " + gib(stats.total) + " used"
+                : gib(stats.total)}
+              {used != null && (
+                <progress
+                  max={stats.total}
+                  value={used}
+                  aria-label="System memory in use"
+                />
+              )}
+            </div>
+          </Row>
+          {stats.gpu && (
+            <Row label="Graphics adapter" detail={stats.gpu.name}>
+              {stats.gpu.capacity
+                ? gib(stats.gpu.capacity) + " dedicated"
+                : "Shared memory"}
+            </Row>
+          )}
+        </Section>
+      )}
+      <Section title="Local processing" icon={Cpu}>
+        <Row label="Transcription" detail={fileName(draft.speechModel)}>
+          On device
+        </Row>
+        <Row label="Cleanup" detail={fileName(draft.enhancerModel)}>
+          {draft.platform && draft.platform !== "windows"
+            ? "CPU"
+            : { auto: "Automatic", cpu: "CPU", gpu: "GPU" }[
+                draft.preferences.cleanupMode ?? "auto"
+              ]}
+        </Row>
+      </Section>
+    </>
   );
 }
 function Sidebar({ page, go }: { page: Page; go: (p: Page) => void }) {
@@ -1552,6 +1617,7 @@ function ModelsPage({
   notify: (text: string) => void;
 }) {
   const mode = draft.preferences.cleanupMode ?? "auto";
+  const stats = useResources();
   const tabs = useRef<HTMLDivElement>(null);
   function selectKind(kind: ModelKind) {
     setActiveKind(kind);
@@ -1605,6 +1671,7 @@ function ModelsPage({
         hidden={activeKind !== "speech"}
       >
         <ModelSection
+          stats={stats}
           onLanguages={onLanguages}
           kind="speech"
           languages={languages}
@@ -1728,6 +1795,7 @@ function ModelsPage({
           )}
         </Section>
         <ModelSection
+          stats={stats}
           kind="cleanup"
           selected={draft.enhancerModel}
           onSelect={(path) => selectPath("enhancerModel", path)}
@@ -1740,6 +1808,7 @@ function ModelsPage({
 }
 
 function ModelSection({
+  stats,
   onLanguages,
   languages,
   kind,
@@ -1748,6 +1817,7 @@ function ModelSection({
   report,
   notify,
 }: {
+  stats?: Resources;
   kind: ModelKind;
   onLanguages?: (codes: string[]) => void;
   languages?: LanguagePreferences;
@@ -2283,18 +2353,33 @@ function ModelSection({
                   ),
                 );
               const file = item.variants[variant];
+              // File size is a lower bound on storage, not a measured inference requirement.
+              const large = stats && file.size > stats.total / 2;
+              const room =
+                stats?.available != null && file.size < stats.available / 2;
               return (
                 <div className="model-row" key={item.index}>
                   <div className="model-description">
                     <div className="model-name">
                       <strong>{item.model.name}</strong>
-                      {item.model.recommended && (
+                      {item.model.recommended && !large && (
                         <span className="badge">Recommended</span>
                       )}
                     </div>
                     {matchLabel(item.model.languages)}
                     <span>{item.model.description}</span>
                     <div className="model-tags">
+                      {stats && (
+                        <span title="A rough guide based on model file size and system memory. Runtime memory varies with the engine and input.">
+                          {large
+                            ? "Large for this device"
+                            : room
+                              ? "Small for available RAM"
+                              : stats.available == null
+                                ? "File under half of RAM"
+                                : "Check available memory"}
+                        </span>
+                      )}
                       {item.model.streaming && <span>Live preview</span>}
                       {item.model.translate && <span>Translates</span>}
                       <span>{item.model.license}</span>
