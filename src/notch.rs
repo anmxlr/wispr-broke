@@ -47,6 +47,8 @@ pub struct Display {
 pub(crate) const WAVEFORM_BARS: usize = crate::audio::SPECTRUM_BANDS;
 const NOTCH_SCALE: f32 = 0.704;
 const HEIGHT: f32 = 44.0;
+const TRANSCRIPT_WIDTH: f32 = 780.0;
+const TRANSCRIPT_HEIGHT: f32 = 60.0;
 const COMPACT_WIDTH: f32 = 144.0;
 const COMPACT_HEIGHT: f32 = 44.0;
 const TOPMOST_TIMER: usize = 0x5742;
@@ -415,10 +417,12 @@ impl Display {
     }
 
     fn height(&self) -> f32 {
-        if (self.phase == Phase::Listening || self.phase.pulsing()) && !self.has_transcript() {
-            COMPACT_HEIGHT
-        } else {
-            HEIGHT
+        match self.phase {
+            Phase::Listening | Phase::Working | Phase::Cleaning if self.has_transcript() => {
+                TRANSCRIPT_HEIGHT
+            }
+            Phase::Listening | Phase::Working | Phase::Cleaning => COMPACT_HEIGHT,
+            Phase::Success | Phase::Status => HEIGHT,
         }
     }
 
@@ -426,7 +430,7 @@ impl Display {
         match self.phase {
             Phase::Listening | Phase::Working | Phase::Cleaning => {
                 if self.has_transcript() {
-                    600.0
+                    TRANSCRIPT_WIDTH
                 } else {
                     COMPACT_WIDTH
                 }
@@ -539,7 +543,7 @@ fn dot_lift(seconds: f32, dot: usize) -> f32 {
 fn draw(canvas: &mut Canvas, surface: &mut Surface) {
     let scale = surface.scale;
     let width = surface.size.cx as f32 / scale;
-    let center = surface.size.cy as f32 / scale * 0.5;
+    let mut center = surface.size.cy as f32 / scale * 0.5;
     let display = &surface.display;
     // Keep one full-size surface as the pill expands around its center.
     let mut inset = 0.0;
@@ -552,12 +556,13 @@ fn draw(canvas: &mut Canvas, surface: &mut Surface) {
         let remaining = (1.0 - t).powi(3);
         opening_remaining = remaining;
         inset = (width - COMPACT_WIDTH).max(0.0) * 0.5 * remaining;
-        let height = HEIGHT - (HEIGHT - COMPACT_HEIGHT) * remaining;
+        let height = TRANSCRIPT_HEIGHT - (TRANSCRIPT_HEIGHT - COMPACT_HEIGHT) * remaining;
         let y = if BOTTOM.load(std::sync::atomic::Ordering::Relaxed) {
-            HEIGHT - height
+            TRANSCRIPT_HEIGHT - height
         } else {
             0.0
         };
+        center = y + height * 0.5;
         canvas.begin_pill(scale, [inset, y, width - 2.0 * inset, height]);
     } else {
         canvas.begin_frame(scale);
@@ -573,7 +578,7 @@ fn draw(canvas: &mut Canvas, surface: &mut Surface) {
             // Move from the center to the trailing edge along with the expanding pill.
             let centered = (width - METER) * 0.5;
             let left = if display.has_transcript() {
-                let trailing = width - METER - 14.0;
+                let trailing = width - METER - 20.0;
                 trailing + (centered - trailing) * opening_remaining
             } else {
                 centered
@@ -619,7 +624,7 @@ fn draw(canvas: &mut Canvas, surface: &mut Surface) {
             {
                 canvas.preview(
                     transcript,
-                    [20.0 + inset, left - 12.0],
+                    [26.0 + inset, left - 14.0],
                     display.phase,
                     scale,
                     &mut surface.scroll,
@@ -887,12 +892,14 @@ mod tests {
             assert_eq!(display.width(), COMPACT_WIDTH);
             assert_eq!(display.height(), COMPACT_HEIGHT);
             display.transcript.as_mut().unwrap().pending = "Hello".into();
-            assert_eq!(display.width(), 600.0);
+            assert_eq!(display.width(), TRANSCRIPT_WIDTH);
+            assert_eq!(display.height(), TRANSCRIPT_HEIGHT);
             display.transcript = Some(Preview {
                 settled: "Hello".into(),
                 pending: String::new(),
             });
-            assert_eq!(display.width(), 600.0);
+            assert_eq!(display.width(), TRANSCRIPT_WIDTH);
+            assert_eq!(display.height(), TRANSCRIPT_HEIGHT);
         }
     }
 
@@ -1038,9 +1045,14 @@ mod tests {
         canvas.preview(&preview, [38.0, 440.0], Phase::Listening, 1.0, &mut scroll);
         let position = scroll.target;
         assert!(position > 0.0);
-        preview.settled.push_str("another ");
+        // Measure a word at the current DirectWrite size instead of assuming a pixel width.
+        preview.settled.push_str("word ");
         canvas.preview(&preview, [38.0, 440.0], Phase::Listening, 1.0, &mut scroll);
-        assert!(scroll.target > position && scroll.target < position + 65.0);
+        let advance = scroll.target - position;
+        assert!(advance > 0.0 && advance < (440.0 - 38.0) / 4.0);
+        preview.settled.push_str("word ");
+        canvas.preview(&preview, [38.0, 440.0], Phase::Listening, 1.0, &mut scroll);
+        assert!((scroll.target - position - 2.0 * advance).abs() < 1.0);
         preview.settled.push_str(&"more words ".repeat(30));
         canvas.preview(&preview, [38.0, 440.0], Phase::Listening, 1.0, &mut scroll);
         assert!(scroll.target > position);
@@ -1273,7 +1285,7 @@ mod tests {
                 };
                 let size = SIZE {
                     cx: (display.width() * scale).round() as i32,
-                    cy: (HEIGHT * scale).round() as i32,
+                    cy: (display.height() * scale).round() as i32,
                 };
                 let mut canvas = Canvas::new(size).unwrap();
                 let mut meter = Levels::default();

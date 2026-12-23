@@ -324,7 +324,7 @@ impl Canvas {
                     *unit = b' ' as u16;
                 }
             }
-            let format = self.format(14, false, scale)?;
+            let format = self.format(20, false, scale)?;
             let layout = unsafe {
                 self.write
                     .CreateTextLayout(&units, &format, 1_000_000.0, self.size.cy as f32)?
