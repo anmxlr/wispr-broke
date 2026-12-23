@@ -24,11 +24,22 @@ jobs:
       - run: cargo build --locked --release
       - run: ./target/release/wispr-broke-stt-worker --print-defaults | python3 -m json.tool
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxdo-dev libxkbcommon-dev espeak-ng ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxdo-dev libxkbcommon-dev espeak-ng ffmpeg libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth
+      - name: Build shared Settings assets
+        working-directory: ui
+        run: npm ci && npm run build
       - run: cargo test --release --locked
         working-directory: native
       - run: cargo build --release --locked
         working-directory: native
+      - name: Smoke-test embedded Settings and IPC
+        working-directory: native
+        run: |
+          if [[ "$(uname)" == Linux ]]; then
+            WEBKIT_DISABLE_DMABUF_RENDERER=1 xvfb-run -a ./target/release/wispr-broke --check-settings
+          else
+            ./target/release/wispr-broke --check-settings
+          fi
       - run: bash ../native/build-cleanup.sh
       - name: Verify bundled transcription and cleanup
         run: |

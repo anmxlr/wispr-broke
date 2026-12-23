@@ -43,7 +43,7 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$GITHUB_SHA" --arg path ".github/workflows/$workflow.yml" '.path==$path and .head_sha==$sha and .head_branch=="main" and (.event=="push" or .event=="workflow_dispatch") and .conclusion=="success"'
           gh run download "$run" -n "desktop-$OS"
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxdo3 rpm cpio squashfs-tools
+        run: sudo apt-get update && sudo apt-get install -y libxdo3 libwebkit2gtk-4.1-0 rpm cpio squashfs-tools
       - run: bash native/formats.sh
       - run: mv wispr-broke-* packages/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
