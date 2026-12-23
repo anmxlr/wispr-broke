@@ -5,7 +5,7 @@ const sizes = [
 ];
 if (process.argv.includes("--render")) {
   const { render } = await import("./render-icons.mjs");
-  await render(sizes);
+  await render([...sizes, 512, 1024]);
 }
 const images = sizes.map((size) => {
   const png = readFileSync(

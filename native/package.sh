@@ -65,8 +65,12 @@ PY
 if [[ $(uname) == Darwin ]]; then
   codesign --force --sign - "$bin/wispr-broke-stt-worker"
   codesign --force --sign - "$bin/wispr-cleanup"
-  codesign --force --sign - "$app"
+  codesign --force --sign - --options runtime --entitlements native/macos.plist "$app"
   codesign --verify --deep --strict "$app"
+  icon=$(plutil -extract CFBundleIconFile raw "$app/Contents/Info.plist")
+  iconutil -c iconset "$resources/$icon" -o out/Verified.iconset
+  test -s out/Verified.iconset/icon_512x512@2x.png
+  "$bin/wispr-broke" --check-settings
   "$bin/wispr-broke" --smoke-test "$@"
   ditto -c -k --keepParent "$app" wispr-broke-macos-${arch}.zip
 else
