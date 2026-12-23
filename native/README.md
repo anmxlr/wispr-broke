@@ -2,23 +2,35 @@
 
 Both downloads include Canary 180M Flash for dictation and Wispr Broke 230M
 for local cleanup. Both run offline on CPU. No account or separate engine
-download is required. This edition uses a compact transcript window. The
-Windows notch, Settings, history, snippets and model manager are Windows-only.
+download is required. This edition uses a compact transcript window. Choose **Settings** in that window to manage models, shortcuts, languages,
+microphone input, custom words, snippets and recording history. Changes save
+automatically and apply between recordings. History starts disabled. Set a
+positive history limit in Advanced to retain audio and transcripts locally.
+
+## Model library
+
+Open **Settings > Models**, pick **Transcriber** or **Cleanup**, and choose
+**Refresh list**. Download a compatible model, then select it. Preferred
+languages filter the speech catalog. Refresh and download need internet
+access. Previously installed models work offline. The Windows notch,
+selection cleanup, separate Hindi runtimes and llama-server controls are
+Windows-specific. Mac and Linux use the bundled CPU cleanup worker.
 
 ## Installation
 
-- **Apple Silicon Mac** ? Unzip and move Wispr Broke to Applications.
+- **Apple Silicon Mac** - Unzip and move Wispr Broke to Applications.
   The app is ad hoc signed and not Apple-notarized. Gatekeeper may block
   launch. Grant microphone access for recording and Accessibility access
   only if you want automatic typing.
-- **Ubuntu 24.04 x64** ? Extract the whole archive, install libxdo3 and
+- **Ubuntu 24.04 x64** - Extract the whole archive, install libxdo3,
+  libwebkit2gtk-4.1-0, curl and xdg-utils, then
   run ./wispr-broke from the extracted folder. Use X11 for global
   shortcuts. On Wayland use Record and Copy text.
 
 ## In-app updates
 
 Choose **Check for updates** in the desktop window. Finish any recording,
-copy the text you want to keep and clear the transcript before choosing
+close Settings, copy the text you want to keep and clear the transcript before choosing
 **Download and install**. The app checks GitHub for a matching stable
 desktop package and verifies its SHA-256 digest before installing it.
 Choose **Restart to finish update** to load the new version.
@@ -32,7 +44,9 @@ pkexec and may prompt for system authorization.
 ## Dictation and cleanup
 
 Click Record, speak, then Stop. Recordings stop after five minutes. If
-available, tap Ctrl+Shift+Space twice or hold it to dictate. Enable automatic
+available, use Ctrl+Space to dictate or Ctrl+Shift+Space to dictate with
+cleanup. In Auto mode, tap to start and tap again to stop, or hold and
+release. Change shortcuts in General if the system uses those keys. Enable automatic
 typing only if you will keep the destination focused until processing finishes.
 
 Turn on **Clean up after dictation** or paste a draft into the window and
@@ -46,8 +60,10 @@ the window.
 See .github/workflows/native.yml for prerequisites. Run these commands from
 the repository root on the target platform.
 
+    (cd ui && npm ci && npm run build)
     cargo build --manifest-path engine/Cargo.toml --release --locked
     cargo build --manifest-path native/Cargo.toml --release --locked
+    native/target/release/wispr-broke --check-settings
     bash native/build-cleanup.sh
     bash native/package.sh
 

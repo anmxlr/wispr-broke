@@ -6,7 +6,7 @@
 2. Choose **cleanup** or **speech**. Paste the public Hugging Face link to a single GGUF file. Both blob and resolve links work. A repository link works when there is exactly one GGUF.
 3. Set a display name and short description. For speech, enter the supported language codes, such as `en,hi`. For cleanup, choose the trained prompt format, usually `chatml` for Wispr Broke weights.
 4. Run the workflow. It updates the corresponding JSON file on main. GitHub may cache the previous file for a few minutes.
-5. In the Windows app, open **Settings > Models > Transcriber** or **Cleanup** and choose **Refresh list**. Search for the model, choose **Download**, then **Select**. Check your language filter if the new entry is hidden.
+5. In a desktop build with catalog refresh support, open **Settings > Models > Transcriber** or **Cleanup** and choose **Refresh list**. Search for the model, choose **Download**, then **Select**. Check your language filter if the new entry is hidden.
 
 Only publish files you have tested with the existing transcription or cleanup engine. Adding weights cannot add a new inference backend. Specialized Hindi runtimes and the fixed models in the compact Mac and Linux app use separate packaging.
 

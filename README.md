@@ -65,7 +65,11 @@ on your hardware and the model you choose.
 
 ![Cleanup settings with the local engine selector and available models](docs/screenshots/cleanup.png)
 
-## Refresh model lists on Windows
+## Refresh model lists
+
+The development builds share Settings across Windows, macOS and Linux.
+On Mac and Linux, open **Settings** from the transcript window. The published
+0.1.6 builds predate the refresh feature.
 
 In **Settings > Models**, choose **Transcriber** or **Cleanup** and click
 **Refresh list** to get new models without updating the app. Downloads are
