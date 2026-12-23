@@ -22,6 +22,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Test Mac release gates without credentials
+        if: runner.os == 'macOS'
+        run: bash ../native/test-sign-macos.sh
       - run: cargo test --locked --release
       - run: cargo build --locked --release
       - run: ./target/release/wispr-broke-stt-worker --print-defaults | python3 -m json.tool
