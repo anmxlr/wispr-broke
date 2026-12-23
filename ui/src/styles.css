@@ -872,6 +872,12 @@ audio {
 .model-tabs button[aria-selected="true"] svg {
   color: currentColor;
 }
+.catalog-controls {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
 .model-search {
   display: flex;
   align-items: center;

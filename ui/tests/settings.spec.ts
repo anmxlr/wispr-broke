@@ -137,6 +137,7 @@ test.beforeEach(async ({ page }) => {
               sourceUrl:
                 "https://huggingface.co/example/cleanup/tree/0123456789012345678901234567890123456789",
               model: {
+                id: "test",
                 name:
                   data.kind === "speech"
                     ? "Whisper Small"
@@ -322,7 +323,7 @@ test("history actions and the two model sections are wired to backend commands",
     .click();
   await expect(page.locator("body")).toHaveAttribute(
     "data-model-source",
-    JSON.stringify({ kind: "cleanup", model: 0 }),
+    JSON.stringify({ kind: "cleanup", model: 0, id: "test" }),
   );
 });
 
@@ -1146,4 +1147,57 @@ test("installing a GPU engine preserves explicit CPU until Automatic is chosen",
   await expect(page.getByText(/runtime.*cpu.*llama-server/)).toBeVisible();
   await mode.getByRole("button", { name: "Automatic" }).click();
   await expect(page.getByText(/runtime.*gpu.*llama-server/)).toBeVisible();
+});
+test("refresh replaces only the active catalog, retains it offline and downloads the selected revision", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const original = window.__WISPR_BROKE_TEST_API__!;
+    let updated = false;
+    window.__WISPR_BROKE_TEST_API__ = async (action, data) => {
+      if (action === "refresh_catalog") {
+        if (updated) throw Error("Offline. Saved list kept.");
+        updated = true;
+        return { count: 1, speechLanguages: ["en", "hi"] };
+      }
+      if (action === "download_start")
+        document.body.dataset.request = JSON.stringify(data);
+      const result = await original(action, data);
+      if (action === "models" && data?.kind === "cleanup" && updated) {
+        const library = result as {
+          catalog: {
+            model: { name: string; id: string };
+            variants: { sha256: string }[];
+          }[];
+        };
+        const item = library.catalog[0];
+        item.model.name = "New cleanup GGUF";
+        item.model.id = "new";
+        item.variants[0].sha256 = "a".repeat(64);
+      }
+      return result;
+    };
+  });
+  await page.getByRole("button", { name: "Models", exact: true }).click();
+  await page.getByRole("tab", { name: "Cleanup" }).click();
+  const refresh = page.getByRole("button", { name: "Refresh list" });
+  await refresh.click();
+  const download = page.getByRole("button", {
+    name: "Download New cleanup GGUF",
+  });
+  await expect(download).toBeVisible();
+  await refresh.click();
+  await expect(page.getByText(/Offline. Saved list kept/)).toBeVisible();
+  await download.click();
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-request",
+    JSON.stringify({
+      kind: "cleanup",
+      model: 0,
+      variant: 0,
+      id: "new",
+      sha256: "a".repeat(64),
+    }),
+  );
+  await expect(refresh).toBeDisabled();
 });

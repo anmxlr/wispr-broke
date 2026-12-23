@@ -150,6 +150,7 @@ const options = (values: [string, string][]) =>
 
 export default function App() {
   const [draft, setDraft] = useState<Snapshot>();
+  const [catalogLanguages, setCatalogLanguages] = useState<string[]>();
   useEffect(() => {
     if (draft) void api("ui_ready").catch(() => {});
   }, [Boolean(draft)]);
@@ -301,7 +302,7 @@ export default function App() {
       preferences: { ...current.preferences, [key]: value },
     }));
   const languages: LanguagePreferences = {
-    codes: draft.speechLanguages,
+    codes: catalogLanguages ?? draft.speechLanguages,
     selected: p.preferredLanguages,
     change: (codes) => update("preferredLanguages", codes),
   };
@@ -616,6 +617,7 @@ export default function App() {
     case "Models":
       content = (
         <ModelsPage
+          onLanguages={setCatalogLanguages}
           activeKind={modelTab}
           setActiveKind={setModelTab}
           installing={installing}
@@ -1250,6 +1252,7 @@ function configureCleanup(current: Snapshot, mode: CleanupMode): Snapshot {
 }
 
 function ModelsPage({
+  onLanguages,
   setCleanupMode,
   activeKind,
   setActiveKind,
@@ -1261,6 +1264,7 @@ function ModelsPage({
   report,
   notify,
 }: {
+  onLanguages: (codes: string[]) => void;
   setCleanupMode: (mode: CleanupMode) => void;
   activeKind: ModelKind;
   setActiveKind: (kind: ModelKind) => void;
@@ -1329,6 +1333,7 @@ function ModelsPage({
         hidden={activeKind !== "speech"}
       >
         <ModelSection
+          onLanguages={onLanguages}
           kind="speech"
           languages={languages}
           selected={draft.speechModel}
@@ -1456,6 +1461,7 @@ function ModelsPage({
 }
 
 function ModelSection({
+  onLanguages,
   languages,
   kind,
   selected,
@@ -1464,6 +1470,7 @@ function ModelSection({
   notify,
 }: {
   kind: ModelKind;
+  onLanguages?: (codes: string[]) => void;
   languages?: LanguagePreferences;
   selected: string;
   onSelect: (path: string) => void;
@@ -1472,17 +1479,21 @@ function ModelSection({
 }) {
   const [hindiOpen, setHindiOpen] = useState(false);
   const [library, setLibrary] = useState<Library>();
+  const [refreshing, setRefreshing] = useState(false);
+  const request = useRef(0);
   const [query, setQuery] = useState("");
   const [progress, setProgress] = useState<{ done: number; total: number }>();
   const [download, setDownload] = useState(false);
   const [deleting, setDeleting] = useState("");
   const [variants, setVariants] = useState<Record<number, number>>({});
   const reload = useCallback(async () => {
+    const current = ++request.current;
     try {
       const value = await api<Library>("models", {
         kind,
         configured: selected,
       });
+      if (request.current !== current) return;
       setLibrary(value);
       setDownload(value.downloading);
     } catch (error) {
@@ -1531,9 +1542,34 @@ function ModelSection({
       clearTimeout(timer);
     };
   }, [download, kind, notify, reload, report]);
+  async function refreshCatalog() {
+    setRefreshing(true);
+    try {
+      const result = await api<{ count: number; speechLanguages: string[] }>(
+        "refresh_catalog",
+        { kind },
+      );
+      setVariants({});
+      onLanguages?.(result.speechLanguages);
+      notify(
+        `${result.count} ${kind === "speech" ? "transcription" : "cleanup"} models in the latest catalog.`,
+      );
+      await reload();
+    } catch (error) {
+      report(error);
+    } finally {
+      setRefreshing(false);
+    }
+  }
   async function start(item: CatalogItem, variant: number) {
     try {
-      await api("download_start", { kind, model: item.index, variant });
+      await api("download_start", {
+        kind,
+        model: item.index,
+        variant,
+        id: item.model.id,
+        sha256: item.variants[variant].sha256,
+      });
       setDownload(true);
     } catch (error) {
       report(error);
@@ -1607,17 +1643,33 @@ function ModelSection({
     <Section
       title={kind === "speech" ? "Transcriber" : "Cleanup"}
       action={
-        <button
-          className="text-button"
-          onClick={() =>
-            void chooseFile("gguf")
-              .then((path) => path && onSelect(path))
-              .catch(report)
-          }
-        >
-          <Plus size={14} />
-          Add local model
-        </button>
+        <div className="catalog-controls">
+          <button
+            type="button"
+            className="text-button"
+            disabled={refreshing || download || !library}
+            onClick={() => void refreshCatalog()}
+            title="Fetch the latest model list from GitHub. No weights are downloaded."
+          >
+            {refreshing ? (
+              <LoaderCircle className="spinning" size={14} />
+            ) : (
+              <RotateCcw size={14} />
+            )}
+            {refreshing ? "Refreshing..." : "Refresh list"}
+          </button>
+          <button
+            className="text-button"
+            onClick={() =>
+              void chooseFile("gguf")
+                .then((path) => path && onSelect(path))
+                .catch(report)
+            }
+          >
+            <Plus size={14} />
+            Add local model
+          </button>
+        </div>
       }
     >
       {languages && (
@@ -1686,7 +1738,7 @@ function ModelSection({
             On this computer
             <button
               className="icon-button"
-              aria-label={`Refresh ${kind} models`}
+              aria-label={`Rescan installed ${kind} models`}
               onClick={() => void reload()}
             >
               <RotateCcw size={13} />
@@ -1975,6 +2027,7 @@ function ModelSection({
                             void api("model_source", {
                               kind,
                               model: item.index,
+                              id: item.model.id,
                             }).catch(report)
                           }
                         >
@@ -2006,7 +2059,7 @@ function ModelSection({
                         ? `Select ${item.model.name}`
                         : `Download ${item.model.name}`
                     }
-                    disabled={download}
+                    disabled={download || refreshing}
                     onClick={() =>
                       file.path
                         ? onSelect(file.path)

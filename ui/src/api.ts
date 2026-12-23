@@ -80,6 +80,7 @@ export interface CatalogItem {
   index: number;
   sourceUrl?: string | null;
   model: {
+    id: string;
     name: string;
     description: string;
     recommended: boolean;
@@ -91,7 +92,12 @@ export interface CatalogItem {
     streaming: boolean;
     translate: boolean;
   };
-  variants: { quant: string; size: number; path: string | null }[];
+  variants: {
+    sha256: string;
+    quant: string;
+    size: number;
+    path: string | null;
+  }[];
 }
 export interface Library {
   hindi?: {
