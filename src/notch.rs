@@ -203,6 +203,28 @@ pub fn create() -> Result<HWND> {
     }
 }
 
+// Meter packets arrive far more often than transcript or geometry changes.
+// Preserve the layout, transcript and animation state until real content changes.
+pub fn update_meter(levels: [f32; WAVEFORM_BARS]) -> bool {
+    let mut state = SURFACE.lock().expect("notch state");
+    let Some(frame) = state
+        .as_mut()
+        .filter(|f| f.display.phase == Phase::Listening)
+    else {
+        return false;
+    };
+    if frame.display.levels != levels {
+        if !frame.levels.moving(frame.display.levels) {
+            frame.levels.resume();
+        }
+        frame.display.levels = levels;
+        if let Some(clock) = FRAME_CLOCK.get() {
+            clock.set_active(true);
+        }
+    }
+    true
+}
+
 pub fn show(window: HWND, anchor: HWND, display: Display, reposition: bool) {
     keep_on_top(window);
     unsafe {

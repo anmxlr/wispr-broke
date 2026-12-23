@@ -410,10 +410,22 @@ impl App {
             }
             let mut updated = false;
             while let Ok((id, update)) = app.receiver.try_recv() {
-                if app.session.as_ref().is_some_and(|session| session.id == id) {
+                let Some(session) = app.session.as_mut().filter(|s| s.id == id) else {
+                    continue;
+                };
+                if let Update::Spectrum(bands) = update {
+                    if session.activation.recording() {
+                        session.levels = bands;
+                        if !updated
+                            && app.settings.preferences.overlay != preferences::OverlayMode::Hidden
+                        {
+                            updated = !notch::update_meter(bands);
+                        }
+                    }
+                } else {
                     app.on_update(update);
+                    updated = true;
                 }
-                updated = true;
             }
             if updated && app.session.is_some() {
                 app.render_session(false);
@@ -570,6 +582,17 @@ impl App {
                 }
                 let previous = std::mem::replace(&mut self.settings, settings);
                 self.configure_engines(Some(&previous));
+                if self.session.is_some()
+                    && (previous.preferences.overlay != self.settings.preferences.overlay
+                        || previous.preferences.overlay_position
+                            != self.settings.preferences.overlay_position)
+                {
+                    if self.settings.preferences.overlay == preferences::OverlayMode::Hidden {
+                        notch::hide(self.window);
+                    } else {
+                        self.render_session(false);
+                    }
+                }
                 if shortcuts_changed {
                     self.register_shortcuts(false);
                 }
@@ -864,10 +887,7 @@ impl App {
             return;
         };
         match update {
-            Update::Spectrum(bands) if session.activation.recording() => {
-                session.levels = bands;
-            }
-            Update::Spectrum(_) => {}
+            Update::Spectrum(_) => unreachable!("handled directly by the meter"),
             Update::Partial(preview) => {
                 session.live = preview;
             }
