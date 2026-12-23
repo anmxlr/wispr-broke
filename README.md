@@ -26,7 +26,7 @@ requires no account, and works offline once the models and runtimes are installe
 | --- | --- | --- |
 | Windows 10/11 x64 | [Stable release](https://github.com/anmxlr/wispr-broke/releases/latest) | Dictation, live notch, history and optional local cleanup. The EXE, MSI and ZIP include Canary 180M Flash and Wispr Broke 230M. Cleanup requires llama-server. |
 | macOS, Apple Silicon | [Mac ZIP](https://github.com/anmxlr/wispr-broke/releases/download/desktop-v0.1.6/wispr-broke-macos-arm64.zip) | Offline dictation and 230M cleanup in a transcript window. The app is ad hoc signed and has no Apple notarization. |
-| Linux, Ubuntu 24.04 x64 | [Linux archive](https://github.com/anmxlr/wispr-broke/releases/download/desktop-v0.1.6/wispr-broke-linux-x64.tar.gz) | Offline dictation and 230M cleanup in a transcript window. Use X11 for global shortcuts. |
+| Linux, Ubuntu 24.04 x64 | [Linux archive](https://github.com/anmxlr/wispr-broke/releases/download/desktop-v0.1.7/wispr-broke-linux-x64.tar.gz) | Offline dictation and 230M cleanup in a transcript window. Use X11 for global shortcuts. |
 
 **Snippets** are included in Windows v0.1.1 and later.
 
@@ -67,9 +67,8 @@ on your hardware and the model you choose.
 
 ## Refresh model lists
 
-The development builds share Settings across Windows, macOS and Linux.
-On Mac and Linux, open **Settings** from the transcript window. The published
-0.1.6 builds predate the refresh feature.
+Windows and Linux v0.1.7 share Settings with the macOS development build.
+On Mac and Linux, open **Settings** from the transcript window. The Mac 0.1.6 download predates this feature.
 
 In **Settings > Models**, choose **Transcriber** or **Cleanup** and click
 **Refresh list** to get new models without updating the app. Downloads are

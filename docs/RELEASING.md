@@ -48,7 +48,7 @@ npm.cmd --prefix ui test
 powershell -ExecutionPolicy Bypass -File scripts/check-security.ps1
 powershell -ExecutionPolicy Bypass -File scripts/export-licenses.ps1
 powershell -ExecutionPolicy Bypass -File scripts/package-release.ps1 -SkipBuild
-powershell -ExecutionPolicy Bypass -File scripts/smoke-release.ps1 -ArchivePath dist/wispr-broke-0.1.6-windows-x64.zip
+powershell -ExecutionPolicy Bypass -File scripts/smoke-release.ps1 -ArchivePath dist/wispr-broke-0.1.7-windows-x64.zip
 ```
 
 The ZIP and its external checksum appear in `dist/`. An internal SHA256SUMS.txt
@@ -75,7 +75,7 @@ repository root with the .NET 10 SDK and NSIS 3.11 installed. Put
 ```powershell
 dotnet tool install wix --version 5.0.2 --tool-path .artifacts/wix --allow-roll-forward
 .artifacts/wix/wix.exe extension add WixToolset.UI.wixext/5.0.2
-powershell -ExecutionPolicy Bypass -File scripts/package-installers.ps1 -ArchivePath dist/wispr-broke-0.1.6-windows-x64.zip -Wix .artifacts/wix/wix.exe
+powershell -ExecutionPolicy Bypass -File scripts/package-installers.ps1 -ArchivePath dist/wispr-broke-0.1.7-windows-x64.zip -Wix .artifacts/wix/wix.exe
 ```
 
 The packaging script verifies Canary 180M Flash and Wispr Broke Cleanup 230M

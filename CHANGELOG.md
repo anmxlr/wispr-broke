@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.7 (2026-12-23)
+
+- Refresh transcription and cleanup model lists in Settings without updating the app.
+- Keep installed models and the last verified catalog available offline.
+- Windows shows a larger live transcript with words fading in progressively. The compact waveform stays the same size.
+- Linux adds shared Settings, language filters, snippets, microphone selection, shortcuts and optional local history. History starts off.
+- macOS release packaging now includes a Retina icon and requires Developer ID signing and Apple notarization. The public Mac download remains at 0.1.6.
+
 ## 0.1.6 (2026-12-23)
 
 - Download and install Windows updates from Settings, then reopen the app automatically.
