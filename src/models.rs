@@ -1,13 +1,19 @@
+#[path = "models/catalog.rs"]
 pub mod catalog;
+#[cfg(windows)]
+#[path = "models/hindi.rs"]
 pub mod hindi;
+#[cfg(windows)]
+#[path = "models/runtime.rs"]
 pub mod runtime;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::{
     env, fs,
     io::{BufReader, Read},
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -18,6 +24,7 @@ use std::{
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+#[cfg(windows)]
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -236,6 +243,17 @@ impl Library {
         models.sort_by_key(|model| (!model.recommended, model.name.to_lowercase()));
         let directory = kind.folder(root);
         let mut directories = vec![directory.clone()];
+        #[cfg(unix)]
+        for model in &mut models {
+            for file in &mut model.files {
+                if file.filename == crate::settings::DEFAULT_MODEL {
+                    file.aliases.push("model.gguf".into());
+                }
+                if file.filename == crate::settings::DEFAULT_CLEANUP {
+                    file.aliases.push("cleanup.gguf".into());
+                }
+            }
+        }
         if let Some(bundled) = crate::settings::bundled_model(kind) {
             directories.push(bundled.parent().unwrap().to_owned());
         }
@@ -289,6 +307,12 @@ impl Library {
             .flatten()
             .filter_map(|entry| entry.ok().map(|entry| entry.path()));
         for path in configured.chain(discovered) {
+            #[cfg(unix)]
+            if self.kind == Kind::Speech
+                && crate::settings::bundled_model(Kind::Cleanup).as_deref() == Some(&path)
+            {
+                continue;
+            }
             if !path
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"))
@@ -376,7 +400,14 @@ pub fn model_label(path: &Path) -> String {
 }
 
 pub fn same_path(left: &Path, right: &Path) -> bool {
-    left.as_os_str().eq_ignore_ascii_case(right.as_os_str())
+    #[cfg(windows)]
+    {
+        left.as_os_str().eq_ignore_ascii_case(right.as_os_str())
+    }
+    #[cfg(unix)]
+    {
+        left == right
+    }
 }
 
 pub struct Download {
@@ -475,6 +506,22 @@ impl Drop for Download {
     }
 }
 
+fn curl() -> Result<Command> {
+    #[cfg(windows)]
+    {
+        let path =
+            PathBuf::from(env::var_os("SystemRoot").context("Windows system folder unavailable.")?)
+                .join("System32/curl.exe");
+        let mut command = Command::new(path);
+        command.creation_flags(CREATE_NO_WINDOW.0);
+        Ok(command)
+    }
+    #[cfg(unix)]
+    {
+        Ok(Command::new("curl"))
+    }
+}
+
 fn fetch(
     url: &str,
     staging: &Path,
@@ -483,12 +530,9 @@ fn fetch(
     sha256: &str,
     cancel: &AtomicBool,
 ) -> Result<()> {
-    let curl =
-        PathBuf::from(env::var_os("SystemRoot").context("Windows system folder unavailable.")?)
-            .join("System32")
-            .join("curl.exe");
+    #[cfg(windows)]
     let job = crate::child::Job::new()?;
-    let mut child = Command::new(curl)
+    let mut child = curl()?
         .args([
             "-q",
             "--fail",
@@ -515,9 +559,9 @@ fn fetch(
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW.0)
         .spawn()
-        .context("Could not start the Windows model downloader.")?;
+        .context("Could not start curl for the model download.")?;
+    #[cfg(windows)]
     job.attach(&mut child)?;
     loop {
         if cancel.load(Ordering::Relaxed) {

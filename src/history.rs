@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -8,6 +9,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
+#[cfg(windows)]
 use windows::{
     Win32::{
         Foundation::*,
@@ -18,8 +20,28 @@ use windows::{
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(unix)]
+struct HistoryLock {
+    _file: fs::File,
+}
+#[cfg(unix)]
+impl HistoryLock {
+    fn acquire(root: &Path) -> Result<Self> {
+        fs::create_dir_all(root)?;
+        let file = fs::File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(root.join(".history.lock"))?;
+        file.lock()?;
+        Ok(Self { _file: file })
+    }
+}
+#[cfg(windows)]
 struct HistoryLock(HANDLE);
 
+#[cfg(windows)]
 impl HistoryLock {
     fn acquire(root: &Path) -> Result<Self> {
         fs::create_dir_all(root)?;
@@ -43,6 +65,7 @@ impl HistoryLock {
     }
 }
 
+#[cfg(windows)]
 impl Drop for HistoryLock {
     fn drop(&mut self) {
         unsafe {
@@ -391,6 +414,7 @@ mod tests {
                 .as_nanos()
         ));
         let lock = HistoryLock::acquire(&root).unwrap();
+        #[cfg(windows)]
         let job = crate::child::Job::new().unwrap();
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args([
@@ -404,6 +428,7 @@ mod tests {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
+        #[cfg(windows)]
         job.attach(&mut child).unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         while !root.join("writer.ready").exists() {

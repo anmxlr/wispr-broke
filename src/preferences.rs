@@ -1,5 +1,6 @@
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -9,35 +10,40 @@ pub struct Shortcut {
     pub key: u16,
 }
 
+// Stable shortcut codes used by the Settings UI on every platform.
+const CONTROL: u32 = 2;
+const SHIFT: u32 = 4;
+const ALT: u32 = 1;
 impl Shortcut {
     pub fn dictate() -> Self {
         Self {
-            modifiers: MOD_CONTROL.0,
-            key: VK_SPACE.0,
+            modifiers: CONTROL,
+            key: 32,
         }
     }
 
     pub fn cleanup() -> Self {
         Self {
-            modifiers: MOD_CONTROL.0 | MOD_SHIFT.0,
-            key: VK_SPACE.0,
+            modifiers: CONTROL | SHIFT,
+            key: 32,
         }
     }
 
     pub fn selection() -> Self {
         Self {
-            modifiers: MOD_CONTROL.0 | MOD_ALT.0,
-            key: VK_SPACE.0,
+            modifiers: CONTROL | ALT,
+            key: 32,
         }
     }
 
     pub fn cancel() -> Self {
         Self {
             modifiers: 0,
-            key: VK_ESCAPE.0,
+            key: 27,
         }
     }
 
+    #[cfg(windows)]
     pub fn label(&self) -> String {
         let mut parts = Vec::new();
         for (flag, label) in [
@@ -78,6 +84,7 @@ impl Shortcut {
         parts.join(" + ")
     }
 
+    #[cfg(windows)]
     pub fn contains_key(&self, key: u16) -> bool {
         let modifier = match VIRTUAL_KEY(key) {
             VK_CONTROL | VK_LCONTROL | VK_RCONTROL => MOD_CONTROL.0,
@@ -238,7 +245,7 @@ impl Default for Preferences {
             snippets: Vec::new(),
             custom_words: Vec::new(),
             append_trailing_space: false,
-            history_limit: 5,
+            history_limit: if cfg!(windows) { 5 } else { 0 },
             app_theme: AppTheme::Dark,
         }
     }
@@ -317,7 +324,7 @@ impl Preferences {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

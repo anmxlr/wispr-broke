@@ -1,7 +1,8 @@
 use crate::{
-    audio, desktop, engine, enhancer, history, integration, models, preferences::Preferences,
-    settings::Settings,
+    audio, engine, history, integration, models, preferences::Preferences, settings::Settings,
 };
+#[cfg(windows)]
+use crate::{desktop, enhancer};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -14,6 +15,7 @@ use std::{
     },
 };
 use tauri::Manager;
+#[cfg(windows)]
 use windows::{
     Win32::{Foundation::*, UI::WindowsAndMessaging::*},
     core::w,
@@ -23,9 +25,11 @@ struct Backend {
     smoke: bool,
     ready: AtomicBool,
     settings: Mutex<Settings>,
+    #[cfg(windows)]
     updater: crate::updater::Updater,
     download: Mutex<Option<(models::Kind, models::Download)>>,
     speech: engine::Service,
+    #[cfg(windows)]
     cleanup: enhancer::Service,
 }
 
@@ -38,6 +42,7 @@ struct Draft {
     llama_server: PathBuf,
 }
 
+#[cfg(windows)]
 fn show_without_activation(window: HWND) {
     unsafe {
         let _ = ShowWindow(
@@ -60,6 +65,7 @@ fn show_without_activation(window: HWND) {
     }
 }
 
+#[cfg(windows)]
 pub fn show(preserve_focus: bool) {
     unsafe {
         if let Ok(window) = FindWindowW(None, w!("Wispr Broke · Settings")) {
@@ -73,6 +79,7 @@ pub fn show(preserve_focus: bool) {
     }
 }
 
+#[cfg(windows)]
 fn notify_engine() {
     unsafe {
         if let Ok(window) = FindWindowW(w!("WisprBroke.NativeNotch"), None) {
@@ -91,8 +98,10 @@ pub fn run(smoke: bool, preserve_focus: bool) -> Result<()> {
         ready: AtomicBool::new(false),
         settings: Mutex::new(Settings::load()?),
         download: Mutex::new(None),
+        #[cfg(windows)]
         updater: Default::default(),
         speech: engine::Service::start()?,
+        #[cfg(windows)]
         cleanup: enhancer::Service::start()?,
     });
     let mut context = tauri::generate_context!();
@@ -107,6 +116,7 @@ pub fn run(smoke: bool, preserve_focus: bool) -> Result<()> {
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::clone(&backend))
         .setup(move |app| {
+            #[cfg(windows)]
             if let Some(window) = app.get_webview_window("settings") {
                 let hwnd = HWND(window.hwnd()?.0);
                 crate::app_icon::attach(&window, hwnd);
@@ -151,11 +161,26 @@ async fn settings_request(
         }
         return Ok(Value::Null);
     }
+    #[cfg(windows)]
     let owner = window.hwnd().map_err(|error| error.to_string())?.0 as usize;
+    #[cfg(unix)]
+    let owner = 0;
     tauri::async_runtime::spawn_blocking(move || request(&backend, &action, payload, owner))
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| format!("{error:#}"))
+}
+
+fn open(owner: usize, target: &str) -> Result<()> {
+    #[cfg(windows)]
+    {
+        integration::open(HWND(owner as *mut _), target)
+    }
+    #[cfg(unix)]
+    {
+        let _ = owner;
+        crate::platform::open(target)
+    }
 }
 
 fn kind(payload: &Value) -> Result<models::Kind> {
@@ -167,12 +192,14 @@ fn kind(payload: &Value) -> Result<models::Kind> {
 }
 
 fn snapshot(settings: &Settings) -> Value {
+    #[cfg(windows)]
+    let engines = json!({"cpu":models::runtime::installed(&settings.root,"cpu"),"gpu":models::runtime::installed(&settings.root,"gpu")});
+    #[cfg(unix)]
+    let engines = Value::Null;
     json!({
+        "platform":std::env::consts::OS,
         "speechLanguages": models::speech_languages(&settings.root),
-        "engines": {
-            "cpu": models::runtime::installed(&settings.root,"cpu"),
-            "gpu": models::runtime::installed(&settings.root,"gpu"),
-        },
+        "engines":engines,
         "preferences": settings.preferences, "speechModel": settings.speech_model,
         "enhancerModel": settings.enhancer_model, "llamaServer": settings.llama_server,
         "root": settings.root, "logs": crate::logging::directory(),
@@ -188,17 +215,23 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
         .clone();
     match action {
         "load" => Ok(snapshot(&settings)),
+        #[cfg(windows)]
         "install_engine" => Ok(json!(models::runtime::install(
             &settings.root,
             payload["backend"].as_str().context("Choose CPU or GPU.")?
         )?)),
+        #[cfg(windows)]
         "update_check" => backend.updater.check(),
+        #[cfg(windows)]
         "update_download" => backend.updater.download(&settings.root),
+        #[cfg(windows)]
         "update_progress" => Ok(backend.updater.progress()),
+        #[cfg(windows)]
         "update_cancel" => {
             backend.updater.cancel();
             Ok(Value::Null)
         }
+        #[cfg(windows)]
         "update_install" => {
             ensure!(!backend.smoke, "Installation is disabled during checks.");
             let download = backend
@@ -217,6 +250,7 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
             backend.updater.install(&settings.root, window, owner)?;
             Ok(Value::Null)
         }
+        #[cfg(windows)]
         "shortcut_capture" => {
             let active = payload["active"]
                 .as_bool()
@@ -235,6 +269,11 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
             }
             Ok(Value::Null)
         }
+        #[cfg(unix)]
+        "shortcut_capture" => {
+            crate::platform::capture_shortcut(payload["active"].as_bool().unwrap_or(false))?;
+            Ok(Value::Null)
+        }
         "devices" => {
             Ok(json!({"inputs": audio::devices(true)?, "outputs": audio::devices(false)?}))
         }
@@ -242,6 +281,7 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
             let draft: Draft = serde_json::from_value(payload)?;
             // Only newly selected paths require files to exist. Preferences must still
             // save on first launch or after a previously selected file was moved.
+            #[cfg(windows)]
             if draft.speech_model != settings.speech_model
                 && draft
                     .speech_model
@@ -250,6 +290,10 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
             {
                 models::hindi::selected(&settings.root, &draft.speech_model)?;
             } else if draft.speech_model != settings.speech_model {
+                crate::settings::validate_file(&draft.speech_model, "gguf", "Speech model")?;
+            }
+            #[cfg(unix)]
+            if draft.speech_model != settings.speech_model {
                 crate::settings::validate_file(&draft.speech_model, "gguf", "Speech model")?;
             }
             for (selected, previous, extension, label) in [
@@ -282,6 +326,7 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
                 .settings
                 .lock()
                 .map_err(|_| anyhow::anyhow!("Settings are busy."))? = updated.clone();
+            #[cfg(windows)]
             notify_engine();
             Ok(snapshot(&updated))
         }
@@ -302,7 +347,7 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
             ) {
                 std::fs::create_dir_all(&target)?;
             }
-            integration::open(HWND(owner as *mut _), &target)?;
+            open(owner, &target)?;
             Ok(Value::Null)
         }
         "history" => Ok(json!(
@@ -320,6 +365,9 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
                 .find(|entry| entry.id == id)
                 .context("Recording no longer exists.")?;
             match action {
+                #[cfg(unix)]
+                "history_copy" => crate::platform::copy_text(&entry.text)?,
+                #[cfg(windows)]
                 "history_copy" => desktop::copy_text(HWND(owner as *mut _), &entry.text)?,
                 "history_favorite" => {
                     entry.favorite = !entry.favorite;
@@ -371,6 +419,9 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
                 .map_err(|_| anyhow::anyhow!("Download is busy."))?
                 .as_ref()
                 .is_some_and(|(active, _)| *active == kind);
+            #[cfg(unix)]
+            let hindi = Value::Null;
+            #[cfg(windows)]
             let hindi = if kind == models::Kind::Speech {
                 models::hindi::list(&settings.root)?
             } else {
@@ -381,6 +432,7 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
                 "directory": library.directory, "downloading": downloading
             }))
         }
+        #[cfg(windows)]
         "uv_setup" => {
             integration::open(
                 HWND(owner as *mut _),
@@ -388,6 +440,7 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
             )?;
             Ok(Value::Null)
         }
+        #[cfg(windows)]
         "hindi_source" | "hindi_delete" | "hindi_install" => {
             let model =
                 models::hindi::find(payload["id"].as_str().context("Select a Hindi model.")?)?;
@@ -420,7 +473,7 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
             let url = model
                 .source_url()
                 .context("This model has no published source link.")?;
-            integration::open(HWND(owner as *mut _), &url)?;
+            open(owner, &url)?;
             Ok(Value::Null)
         }
         "download_start" => {
@@ -512,7 +565,10 @@ fn transcribe(
     }
     drop(tx);
     let recognized = backend.speech.run(
+        #[cfg(windows)]
         crate::Assets::find()?.worker,
+        #[cfg(unix)]
+        std::env::current_exe()?.with_file_name("wispr-broke-stt-worker"),
         settings.speech_path(),
         rx,
         settings.preferences.clone(),
@@ -523,23 +579,43 @@ fn transcribe(
         !original.trim().is_empty(),
         "No speech detected in this audio file."
     );
-    let clean = entry.as_ref().is_none_or(|entry| entry.enhanced)
-        && settings.enhancer_model.is_file()
-        && settings.llama_server.is_file();
-    let (text, enhanced) = if clean {
-        match backend.cleanup.run(
-            enhancer::Enhancer::configured(settings),
-            original.clone(),
-            |_| {},
-        ) {
-            Ok(text) => (text, true),
-            Err(error) => {
-                crate::logging::error(&format!("File cleanup failed: {error:#}"));
-                (original.clone(), false)
+    #[cfg(unix)]
+    let (text, enhanced) = {
+        let expanded = crate::snippets::Matcher::new(&settings.preferences.snippets)
+            .expand(&original, 0)
+            .0;
+        if entry.as_ref().is_some_and(|item| item.enhanced) {
+            let dir = std::env::current_exe()?;
+            match crate::cleanup::clean(dir.parent().unwrap(), &settings.enhancer_model, &expanded)
+            {
+                Ok(text) => (text, true),
+                Err(_) => (expanded, false),
             }
+        } else {
+            (expanded, false)
         }
-    } else {
-        (original.clone(), false)
+    };
+    #[cfg(windows)]
+    let (text, enhanced) = {
+        let clean = entry.as_ref().is_none_or(|entry| entry.enhanced)
+            && settings.enhancer_model.is_file()
+            && settings.llama_server.is_file();
+        let (text, enhanced) = if clean {
+            match backend.cleanup.run(
+                enhancer::Enhancer::configured(settings),
+                original.clone(),
+                |_| {},
+            ) {
+                Ok(text) => (text, true),
+                Err(error) => {
+                    crate::logging::error(&format!("File cleanup failed: {error:#}"));
+                    (original.clone(), false)
+                }
+            }
+        } else {
+            (original.clone(), false)
+        };
+        (text, enhanced)
     };
     if let Some(mut entry) = entry {
         entry.text = text.clone();
@@ -604,8 +680,10 @@ mod tests {
             ready: AtomicBool::new(false),
             settings: Mutex::new(settings),
             download: Mutex::new(None),
+            #[cfg(windows)]
             updater: Default::default(),
             speech: engine::Service::start().unwrap(),
+            #[cfg(windows)]
             cleanup: enhancer::Service::start().unwrap(),
         };
         history::record(

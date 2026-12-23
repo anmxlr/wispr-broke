@@ -10,6 +10,18 @@ use crate::models::Kind;
 pub(crate) const DEFAULT_MODEL: &str = "canary-180m-flash-Q8_0.gguf";
 pub(crate) const DEFAULT_CLEANUP: &str = "wispr-broke-lfm2.5-230m-q8_0.gguf";
 
+#[cfg(unix)]
+pub fn bundled_model(kind: Kind) -> Option<PathBuf> {
+    let path = crate::model_path(env::current_exe().ok()?.parent()?);
+    let path = if kind == Kind::Cleanup {
+        path.with_file_name("cleanup.gguf")
+    } else {
+        path
+    };
+    path.canonicalize().ok().filter(|p| p.is_file())
+}
+
+#[cfg(windows)]
 pub fn bundled_model(kind: Kind) -> Option<PathBuf> {
     let filename = match kind {
         Kind::Speech => DEFAULT_MODEL,
@@ -53,6 +65,7 @@ impl Settings {
             .or_else(|| bundled_model(Kind::Speech))
             .or_else(|| path("speechModel"))
             .unwrap_or(local);
+        #[cfg(windows)]
         let managed = crate::models::runtime::installed(&root, "cpu")
             .or_else(|| crate::models::runtime::installed(&root, "gpu"));
         Ok(Self {
@@ -63,6 +76,9 @@ impl Settings {
                 .or_else(|| bundled_model(Kind::Cleanup))
                 .or_else(|| path("enhancerModel"))
                 .unwrap_or_default(),
+            #[cfg(unix)]
+            llama_server: PathBuf::new(),
+            #[cfg(windows)]
             llama_server: path("llamaServer")
                 .filter(|path| path.is_file())
                 .or_else(find_llama_server)
@@ -93,7 +109,16 @@ impl Settings {
             .or_else(|| env::var_os("BEAN_DICTATION_MODEL"))
             .map_or_else(
                 || self.speech_model.clone(),
-                |path| crate::data_dir::relocated_path(Path::new(&path), &self.root),
+                |path| {
+                    #[cfg(windows)]
+                    {
+                        crate::data_dir::relocated_path(Path::new(&path), &self.root)
+                    }
+                    #[cfg(unix)]
+                    {
+                        PathBuf::from(path)
+                    }
+                },
             )
     }
 
@@ -105,6 +130,7 @@ impl Settings {
         let previous_data = previous
             .as_deref()
             .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok());
+        #[cfg(windows)]
         let startup_was_enabled = previous_data
             .as_ref()
             .and_then(|data| data["launchOnStartup"].as_bool())
@@ -122,6 +148,7 @@ impl Settings {
             let _ = fs::remove_file(staged);
             return Err(error.into());
         }
+        #[cfg(windows)]
         if startup_was_enabled != self.preferences.launch_on_startup
             && let Err(error) = crate::integration::startup(self.preferences.launch_on_startup)
         {
@@ -157,6 +184,7 @@ pub fn validate_file(path: &Path, extension: &str, label: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn find_llama_server() -> Option<PathBuf> {
     env::var_os("PATH")
         .into_iter()

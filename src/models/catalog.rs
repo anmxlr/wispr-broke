@@ -163,10 +163,8 @@ pub fn refresh(kind: Kind, root: &Path) -> Result<usize> {
     let _guard = REFRESH
         .try_lock()
         .map_err(|_| anyhow::anyhow!("A model refresh is already in progress."))?;
-    let curl = PathBuf::from(env::var_os("SystemRoot").context("Windows directory unavailable.")?)
-        .join("System32/curl.exe");
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-    let output = Command::new(curl)
+    let output = curl()?
         .args([
             "-q",
             "--fail",
@@ -182,7 +180,6 @@ pub fn refresh(kind: Kind, root: &Path) -> Result<usize> {
         .arg(LIMIT.to_string())
         .arg(format!("{BASE}/{}?refresh={stamp}", kind.manifest()))
         .stdin(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW.0)
         .output()?;
     ensure!(
         output.status.success(),
