@@ -1,4 +1,5 @@
-//! On-demand desktop updates. Keep recording controls responsive during network I/O.
+pub const RELEASES: &str = "https://github.com/anmxlr/wispr-broke/releases";
+// On-demand desktop updates. Keep recording controls responsive during network I/O.
 use crate::egui;
 use std::sync::{Arc, Mutex};
 #[derive(Default, Clone, Copy)]

@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Wispr Broke",
+  "identifier": "com.wisprbroke.desktop",
+  "build": {
+    "frontendDist": "../ui/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "settings",
+        "title": "Wispr Broke \u00b7 Settings",
+        "width": 1200,
+        "height": 860,
+        "minWidth": 800,
+        "minHeight": 580,
+        "center": true,
+        "backgroundColor": "#1b1b1b"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' asset: http://asset.localhost; connect-src ipc: http://ipc.localhost",
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$APPLOCALDATA/recordings/*.wav"
+        ]
+      },
+      "capabilities": [
+        {
+          "identifier": "settings",
+          "description": "Local Settings window controls and file selection.",
+          "windows": [
+            "settings"
+          ],
+          "permissions": [
+            "core:default",
+            "core:window:allow-close",
+            "dialog:allow-open",
+            "core:window:allow-destroy"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "../icons/png/app-icon-dark-256.png"
+    ]
+  }
+}

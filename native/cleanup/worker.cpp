@@ -6,10 +6,12 @@
 #include <vector>
 
 int main(int argc, char **argv) {
-    if (argc != 2) return 1;
+    if (argc != 3) return 1;
     std::string input(std::istreambuf_iterator<char>(std::cin), {});
     if (input.empty() || input.size() > 768) return 1;
-    const auto prompt = "<|im_start|>user\n" + input + "<|im_end|>\n<|im_start|>assistant\n";
+    const auto prompt = std::string(argv[2]) == "legacy"
+        ? "<|user|>\n" + input + "<|im_end|>\n<|assistant|>\n"
+        : "<|im_start|>user\n" + input + "<|im_end|>\n<|im_start|>assistant\n";
     llama_backend_init();
     auto params = llama_model_default_params();
     params.n_gpu_layers = 0;

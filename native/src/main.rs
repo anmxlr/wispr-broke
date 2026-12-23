@@ -8,27 +8,33 @@ mod cleanup_text;
 mod engine;
 #[path = "../../src/live_speech.rs"]
 mod live_speech;
+mod platform;
 #[path = "../../src/preview.rs"]
 mod preview;
 #[path = "../../src/update_version.rs"]
 mod update_version;
 mod updater;
-mod preferences {
-    #[derive(Default)]
-    pub struct Preferences {
-        pub preferred_languages: Vec<String>,
-        pub custom_words: Vec<String>,
-        pub voice_activity_detection: bool,
-        pub long_audio_chunking: bool,
-    }
-}
+use platform as data_dir;
+use platform as logging;
+use platform as integration;
+#[path = "../../src/history.rs"]
+mod history;
+#[path = "../../src/models.rs"]
+mod models;
+#[path = "../../src/preferences.rs"]
+mod preferences;
+#[path = "../../src/settings.rs"]
+mod settings;
+#[path = "../../src/settings_app.rs"]
+mod settings_app;
+#[path = "../../src/snippets.rs"]
+mod snippets;
 use activation::Activation;
 use anyhow::Result;
 use eframe::egui;
-use global_hotkey::{
-    GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
-    hotkey::{Code, HotKey, Modifiers},
-};
+use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
+use preferences::ShortcutBehavior;
+use settings::Settings;
 use std::{
     path::PathBuf,
     sync::mpsc,
@@ -37,16 +43,22 @@ use std::{
 enum Update {
     Preview(String),
     Cleaning,
+    CleanupFailed,
     Done(Result<String>),
     Original(String),
 }
 struct App {
     updater: updater::Updater,
-    _manager: Option<GlobalHotKeyManager>,
-    shortcut: bool,
+    manager: Option<GlobalHotKeyManager>,
+    shortcuts: Vec<(HotKey, bool)>,
+    settings: Settings,
+    settings_window: Option<std::process::Child>,
+    revision: Option<std::time::SystemTime>,
+    last_check: Instant,
+    capturing: bool,
+    held: Option<u32>,
     service: engine::Service,
     dir: PathBuf,
-    model: PathBuf,
     stream: Option<cpal::Stream>,
     state: Activation,
     start: Instant,
@@ -59,43 +71,123 @@ struct App {
     original: Option<String>,
 }
 impl App {
-    fn begin(&mut self, paste: bool) -> Result<()> {
+    fn bind(&mut self) {
+        let Some(manager) = &self.manager else { return };
+        for (key, _) in self.shortcuts.drain(..) {
+            let _ = manager.unregister(key);
+        }
+        if self.capturing {
+            return;
+        }
+        let p = &self.settings.preferences;
+        for (shortcut, clean) in [(&p.transcribe_shortcut, false), (&p.cleanup_shortcut, true)] {
+            if let Ok(key) = platform::hotkey(shortcut)
+                && manager.register(key).is_ok()
+            {
+                self.shortcuts.push((key, clean));
+            }
+        }
+    }
+    fn sync_settings(&mut self) {
+        if self
+            .settings_window
+            .as_mut()
+            .is_some_and(|c| c.try_wait().ok().flatten().is_some())
+        {
+            self.settings_window = None;
+            let _ = platform::capture_shortcut(false);
+            self.revision = None;
+        }
+        if self.updates.is_some() {
+            return;
+        }
+        let mut rebind = false;
+        let capture =
+            self.settings_window.is_some() && self.settings.root.join("shortcut-capture").exists();
+        if capture != self.capturing {
+            self.capturing = capture;
+            rebind = true;
+        }
+        let modified = self
+            .settings
+            .root
+            .join("settings.json")
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok();
+        if modified != self.revision
+            && let Ok(next) = Settings::load()
+        {
+            self.revision = modified;
+            rebind |= next.preferences.transcribe_shortcut
+                != self.settings.preferences.transcribe_shortcut
+                || next.preferences.cleanup_shortcut != self.settings.preferences.cleanup_shortcut;
+            self.service
+                .set_idle_minutes(next.preferences.unload_minutes);
+            if next.speech_path() != self.settings.speech_path() {
+                self.service
+                    .warm(self.dir.join("wispr-broke-stt-worker"), next.speech_path());
+            }
+            self.settings = next;
+        }
+        if rebind {
+            self.bind();
+        }
+    }
+    fn begin(&mut self, paste: bool, clean: bool) -> Result<()> {
         if self.updates.is_some() {
             return Ok(());
         }
         let (tx, rx) = mpsc::channel();
-        let stream = audio::capture(tx)?;
+        let stream = audio::capture(tx, &self.settings.preferences)?;
         let (events, updates) = mpsc::channel();
         let service = self.service.clone();
-        let model = self.model.clone();
-        let cleanup_dir = self.auto_clean.then(|| self.dir.clone());
+        let model = self.settings.speech_path();
+        let settings = self.settings.clone();
+        let cleanup_dir = clean.then(|| self.dir.clone());
         let worker = self.dir.join("wispr-broke-stt-worker");
         std::thread::spawn(move || {
             let previews = events.clone();
+            let matcher = snippets::Matcher::new(&settings.preferences.snippets);
+            let live = matcher.clone();
             let result = service
-                .run(
-                    worker,
-                    model,
-                    rx,
-                    preferences::Preferences {
-                        voice_activity_detection: true,
-                        long_audio_chunking: true,
-                        ..Default::default()
-                    },
-                    move |p| {
-                        let _ =
-                            previews.send(Update::Preview(format!("{} {}", p.settled, p.pending)));
-                    },
-                )
-                .map(|r| r.text);
-            if let (Some(dir), Ok(text)) = (cleanup_dir, &result)
-                && !text.trim().is_empty()
-            {
-                let _ = events.send(Update::Cleaning);
-                send_cleanup(&events, &dir, text);
-            } else {
-                let _ = events.send(Update::Done(result));
-            }
+                .run(worker, model, rx, settings.preferences.clone(), move |p| {
+                    let p = live.preview(p);
+                    let _ = previews.send(Update::Preview(format!("{} {}", p.settled, p.pending)));
+                })
+                .map(|r| {
+                    let (original, _, used) = matcher.expand(&r.text, 0);
+                    let mut text = original.clone();
+                    let mut enhanced = false;
+                    if let Some(dir) = cleanup_dir
+                        && !text.trim().is_empty()
+                    {
+                        let _ = events.send(Update::Cleaning);
+                        let _ = events.send(Update::Original(original.clone()));
+                        if let Ok(cleaned) = cleanup::clean(&dir, &settings.enhancer_model, &text)
+                            && used
+                                .iter()
+                                .all(|replacement| cleaned.contains(*replacement))
+                        {
+                            text = cleaned;
+                            enhanced = true;
+                        } else {
+                            let _ = events.send(Update::CleanupFailed);
+                        }
+                    }
+                    if let Err(err) = history::record(
+                        &settings.root,
+                        settings.preferences.history_limit,
+                        &text,
+                        &original,
+                        &r.audio,
+                        enhanced,
+                    ) {
+                        logging::error(&err.to_string());
+                    }
+                    text
+                });
+            let _ = events.send(Update::Done(result));
         });
         self.original = None;
         self.text.clear();
@@ -111,22 +203,28 @@ impl App {
         let (events, updates) = mpsc::channel();
         let text = self.text.clone();
         let dir = self.dir.clone();
+        let model = self.settings.enhancer_model.clone();
         self.paste = false;
         self.status = "Cleaning locally...".into();
         self.updates = Some(updates);
-        std::thread::spawn(move || send_cleanup(&events, &dir, &text));
+        std::thread::spawn(move || send_cleanup(&events, &dir, &model, &text));
     }
     fn toggle(&mut self, paste: bool) {
         if self.stream.take().is_some() {
             self.status = "Finishing".into();
             self.state = Activation::Finished;
-        } else if let Err(err) = self.begin(paste) {
+        } else if let Err(err) = self.begin(paste, self.auto_clean) {
             self.status = err.to_string()
         }
     }
 }
-fn send_cleanup(events: &mpsc::Sender<Update>, dir: &std::path::Path, text: &str) {
-    let result = cleanup::clean(dir, text);
+fn send_cleanup(
+    events: &mpsc::Sender<Update>,
+    dir: &std::path::Path,
+    model: &std::path::Path,
+    text: &str,
+) {
+    let result = cleanup::clean(dir, model, text);
     let _ = events.send(Update::Original(text.to_owned()));
     let _ = events.send(Update::Done(result));
 }
@@ -134,18 +232,40 @@ fn send_cleanup(events: &mpsc::Sender<Update>, dir: &std::path::Path, text: &str
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         ctx.request_repaint_after(Duration::from_millis(40));
+        if self.last_check.elapsed() > Duration::from_millis(150) {
+            self.last_check = Instant::now();
+            self.sync_settings();
+        }
         while let Ok(e) = GlobalHotKeyEvent::receiver().try_recv() {
             if self.updater.busy() {
                 continue;
             }
+            let Some(&(_, clean)) = self.shortcuts.iter().find(|(key, _)| key.id() == e.id) else {
+                continue;
+            };
             if e.state == HotKeyState::Pressed {
-                if !matches!(self.state, Activation::Pressed(_)) {
-                    self.toggle(true)
+                if self.held.is_some() {
+                    continue;
                 }
-            } else if self.stream.is_some() && self.paste {
-                self.state = self.state.released(self.start.elapsed().as_millis() as u32);
-                if !self.state.recording() {
-                    self.toggle(true)
+                self.held = Some(e.id);
+                if self.stream.is_some() {
+                    self.toggle(true);
+                } else if let Err(e) = self.begin(true, clean) {
+                    self.status = e.to_string();
+                }
+            } else if self.held == Some(e.id) {
+                self.held = None;
+                if self.stream.is_some() && self.paste {
+                    self.state = match self.settings.preferences.shortcut_behavior {
+                        ShortcutBehavior::Auto => {
+                            self.state.released(self.start.elapsed().as_millis() as u32)
+                        }
+                        ShortcutBehavior::Toggle => Activation::Latched,
+                        ShortcutBehavior::Hold => Activation::Finished,
+                    };
+                    if !self.state.recording() {
+                        self.toggle(true);
+                    }
                 }
             }
         }
@@ -163,6 +283,7 @@ impl eframe::App for App {
             match update {
                 Update::Preview(s) => self.text = s,
                 Update::Cleaning => self.status = "Cleaning locally...".into(),
+                Update::CleanupFailed => self.status = "Cleanup failed. Original kept.".into(),
                 Update::Original(s) => self.original = Some(s),
                 Update::Done(result) => {
                     self.stream = None;
@@ -179,12 +300,18 @@ impl eframe::App for App {
                         }
                         Ok(s) => {
                             self.text = s;
-                            self.status = "Ready".into();
+                            if !self.status.starts_with("Cleanup failed") {
+                                self.status = "Ready".into();
+                            }
                             if self.insert && self.paste && !self.text.is_empty() {
                                 use enigo::{Enigo, Keyboard, Settings};
+                                let mut output = self.text.clone();
+                                if self.settings.preferences.append_trailing_space {
+                                    output.push(' ');
+                                }
                                 self.status = match Enigo::new(&Settings::default())
                                     .ok()
-                                    .and_then(|mut e| e.text(&self.text).ok())
+                                    .and_then(|mut e| e.text(&output).ok())
                                 {
                                     Some(()) => "Text sent".into(),
                                     None => {
@@ -202,9 +329,27 @@ impl eframe::App for App {
             ui.add_space(14.);
             ui.horizontal_wrapped(|ui| {
                 ui.heading("Wispr Broke");
+                if ui
+                    .add_enabled(
+                        !self.updater.busy() && self.settings_window.is_none(),
+                        egui::Button::new("Settings"),
+                    )
+                    .clicked()
+                {
+                    match std::process::Command::new(self.dir.join("wispr-broke"))
+                        .arg("--settings")
+                        .spawn()
+                    {
+                        Ok(child) => self.settings_window = Some(child),
+                        Err(err) => self.status = err.to_string(),
+                    }
+                }
                 self.updater.show(
                     ui,
-                    self.updates.is_none() && self.text.is_empty() && self.original.is_none(),
+                    self.settings_window.is_none()
+                        && self.updates.is_none()
+                        && self.text.is_empty()
+                        && self.original.is_none(),
                 );
             });
             if self.updater.busy() {
@@ -213,10 +358,12 @@ impl eframe::App for App {
                 }
                 return;
             }
-            ui.label(if self.shortcut {
-                "Tap or hold Ctrl + Shift + Space to dictate."
+            ui.label(if self.shortcuts.len() == 2 {
+                "Dictation shortcuts are active. Edit them in Settings."
+            } else if self.capturing {
+                "Recording a shortcut in Settings."
             } else {
-                "Global shortcut unavailable. Use Record, then copy your text."
+                "Some global shortcuts are unavailable. Use Record and Copy text."
             });
             ui.add_space(14.);
             ui.horizontal(|ui| {
@@ -264,7 +411,7 @@ impl eframe::App for App {
                 self.updates.is_none(),
                 egui::Checkbox::new(&mut self.auto_clean, "Clean up after dictation"),
             );
-            if self.shortcut {
+            if !self.shortcuts.is_empty() {
                 ui.checkbox(
                     &mut self.insert,
                     "Type shortcut dictation into the active app when ready",
@@ -289,7 +436,16 @@ fn model_path(dir: &std::path::Path) -> PathBuf {
 }
 
 fn main() -> eframe::Result {
-    if std::env::args().nth(1).as_deref() == Some("--smoke-test") {
+    let command = std::env::args().nth(1);
+    if matches!(command.as_deref(), Some("--settings" | "--check-settings")) {
+        if let Err(error) = settings_app::run(command.as_deref() == Some("--check-settings"), false)
+        {
+            eprintln!("{error:#}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if command.as_deref() == Some("--smoke-test") {
         let dir = std::env::current_exe()
             .unwrap()
             .parent()
@@ -301,8 +457,12 @@ fn main() -> eframe::Result {
         worker
             .run(&vec![0.0; audio::RATE])
             .expect("decode one second of silence");
-        let cleaned =
-            cleanup::clean(&dir, "um please move the meeting to friday").expect("offline cleanup");
+        let cleaned = cleanup::clean(
+            &dir,
+            &model_path(&dir).with_file_name("cleanup.gguf"),
+            "um please move the meeting to friday",
+        )
+        .expect("offline cleanup");
         assert!(cleaned.to_lowercase().contains("friday"));
         if let Some(path) = std::env::args().nth(2) {
             let pcm = std::fs::read(path)
@@ -326,24 +486,22 @@ fn main() -> eframe::Result {
         },
         Box::new(|_| {
             let dir = std::env::current_exe()?.parent().unwrap().to_owned();
-            let model = model_path(&dir);
+            let settings = Settings::load()?;
             let service = engine::Service::start()?;
-            service.warm(dir.join("wispr-broke-stt-worker"), model.clone());
-            let manager = GlobalHotKeyManager::new().ok();
-            let shortcut = manager.as_ref().is_some_and(|m| {
-                m.register(HotKey::new(
-                    Some(Modifiers::CONTROL | Modifiers::SHIFT),
-                    Code::Space,
-                ))
-                .is_ok()
-            });
-            Ok(Box::new(App {
+            service.set_idle_minutes(settings.preferences.unload_minutes);
+            service.warm(dir.join("wispr-broke-stt-worker"), settings.speech_path());
+            let mut app = App {
                 updater: updater::Updater::default(),
-                _manager: manager,
-                shortcut,
+                manager: GlobalHotKeyManager::new().ok(),
+                shortcuts: Vec::new(),
+                settings,
+                settings_window: None,
+                revision: None,
+                last_check: Instant::now(),
+                capturing: false,
+                held: None,
                 service,
                 dir,
-                model,
                 stream: None,
                 state: Activation::Finished,
                 start: Instant::now(),
@@ -354,7 +512,9 @@ fn main() -> eframe::Result {
                 insert: false,
                 auto_clean: false,
                 original: None,
-            }))
+            };
+            app.bind();
+            Ok(Box::new(app))
         }),
     )
 }

@@ -50,3 +50,5 @@ settings.*.json
 *.wixpdb
 
 /native/target/
+
+/native/gen/

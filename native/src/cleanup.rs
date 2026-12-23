@@ -7,14 +7,18 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub fn clean(dir: &Path, text: &str) -> Result<String> {
-    let model = crate::model_path(dir).with_file_name("cleanup.gguf");
+pub fn clean(dir: &Path, model: &Path, text: &str) -> Result<String> {
+    let prompt = crate::models::cleanup_prompt_format(model)?;
     rewrite(
         text,
         |_| {},
         |part, _, _| {
             let mut child = Command::new(dir.join("wispr-cleanup"))
-                .arg(&model)
+                .arg(model)
+                .arg(match prompt {
+                    crate::models::CleanupPrompt::Chatml => "chatml",
+                    crate::models::CleanupPrompt::Legacy => "legacy",
+                })
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())

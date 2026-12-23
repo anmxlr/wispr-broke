@@ -72,7 +72,7 @@ Package: wispr-broke
 Version: $version
 Architecture: $deb
 Maintainer: anmxlr <178382083+anmxlr@users.noreply.github.com>
-Depends: libc6 (>= 2.39), libstdc++6, libasound2t64, libxdo3, libxkbcommon0, libx11-6, libgl1, libgomp1
+Depends: libc6 (>= 2.39), libstdc++6, libasound2t64, libxdo3, libxkbcommon0, libx11-6, libgl1, libgomp1, libwebkit2gtk-4.1-0, curl, xdg-utils
 Description: Offline dictation and text cleanup
 EOF
 dpkg-deb -Zgzip --root-owner-group --build root "$prefix.deb"
