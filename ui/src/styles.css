@@ -421,7 +421,7 @@ kbd {
 .split .range {
   max-width: 72%;
 }
-.split .row:has(.word-editor) {
+.row:has(.word-editor) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 9px;
@@ -710,7 +710,7 @@ kbd {
   padding: 7px 10px;
 }
 .word-editor .chips {
-  max-width: 330px;
+  max-width: 100%;
 }
 .muted {
   color: var(--muted);

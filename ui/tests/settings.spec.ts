@@ -1334,11 +1334,16 @@ test("sidebar search opens performance and dictionary without resetting preferen
   await search.press("Enter");
   await expect(page.getByText("10.0 GiB of 16.0 GiB used")).toBeVisible();
   await expect(page.getByText("Test GPU")).toBeVisible();
+  await page.setViewportSize({ width: 800, height: 580 });
   await search.fill("custom words");
   await search.press("Enter");
   await expect(
     page.locator(".row-label").filter({ hasText: "Custom words" }),
   ).toBeVisible();
+  const word = page.getByRole("textbox", { name: "Custom word", exact: true });
+  await word.fill("Wispr Broke");
+  await word.press("Enter");
+  await page.getByRole("button", { name: "Remove Wispr Broke" }).click();
 });
 
 test("long device menus filter without changing the saved selection until confirmed", async ({
