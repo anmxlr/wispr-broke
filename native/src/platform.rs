@@ -114,3 +114,21 @@ pub fn hotkey(shortcut: &Shortcut) -> Result<HotKey> {
     };
     Ok(HotKey::new(Some(mods), key.parse::<HotKey>()?.key))
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::preferences::{Preferences, Shortcut};
+
+    #[test]
+    fn native_shortcuts_validate_only_active_actions() {
+        let mut prefs = Preferences::default();
+        assert_eq!(prefs.history_limit, 0);
+        prefs.validate().unwrap();
+        prefs.transcribe_shortcut = Shortcut::selection();
+        prefs.validate().unwrap();
+        prefs.cleanup_shortcut = prefs.transcribe_shortcut.clone();
+        assert!(prefs.validate().is_err());
+        prefs.cleanup_shortcut.key = 1;
+        assert!(prefs.validate().is_err());
+    }
+}

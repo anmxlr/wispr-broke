@@ -286,16 +286,20 @@ impl Preferences {
         let shortcuts = [
             &self.transcribe_shortcut,
             &self.cleanup_shortcut,
+            #[cfg(windows)]
             &self.selection_cleanup_shortcut,
+            #[cfg(windows)]
             &self.cancel_shortcut,
         ];
         for shortcut in shortcuts {
             shortcut.validate()?;
+            #[cfg(unix)]
+            crate::platform::hotkey(shortcut)?;
         }
         for (index, shortcut) in shortcuts.iter().enumerate() {
             ensure!(
                 shortcuts[index + 1..].iter().all(|other| shortcut != other),
-                "Choose different shortcuts for dictation, cleanup, selection cleanup, and cancel."
+                "Choose a different shortcut for each action."
             );
         }
         ensure!(
