@@ -175,7 +175,7 @@ test.beforeEach(async ({ page }) => {
   });
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "General", exact: true }).first(),
+    page.getByRole("heading", { name: "Preferences", exact: true }).first(),
   ).toBeAttached();
 });
 
@@ -228,7 +228,7 @@ test("dropdown updates retain controls and menus stay above the scroll area", as
   });
 });
 
-test("Wispr Broke branding fits the top bar and About page", async ({
+test("Wispr Broke branding fits the sidebar and About page", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 900, height: 650 });
@@ -236,7 +236,7 @@ test("Wispr Broke branding fits the top bar and About page", async ({
   await expect(page.getByLabel("Wispr Broke", { exact: true })).toBeVisible();
   const brand = await page.locator(".topbar .brand").boundingBox();
   const nav = await page.getByRole("navigation").boundingBox();
-  expect(brand!.x + brand!.width).toBeLessThanOrEqual(nav!.x);
+  expect(brand!.y + brand!.height).toBeLessThanOrEqual(nav!.y);
   await page.getByRole("button", { name: "About", exact: true }).click();
   await expect(
     page.getByText(/Wispr Broke.s local speech recognition/),
@@ -247,7 +247,7 @@ test("Wispr Broke branding fits the top bar and About page", async ({
   });
 });
 
-test("top navigation remains clickable after repeated scrolling and selection at small sizes", async ({
+test("sidebar navigation remains clickable after repeated scrolling and selection at small sizes", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 900, height: 650 });
@@ -263,6 +263,7 @@ test("top navigation remains clickable after repeated scrolling and selection at
     await scroll.evaluate((node) => {
       node.scrollTop = 0;
     });
+    await page.getByRole("button", { name: "Appearance", exact: true }).click();
     await page.getByRole("combobox", { name: "Overlay", exact: true }).click();
     await page
       .getByRole("option", {
@@ -270,12 +271,19 @@ test("top navigation remains clickable after repeated scrolling and selection at
         exact: true,
       })
       .click();
+    await page.getByRole("button", { name: "Advanced", exact: true }).click();
   }
-  await page.getByRole("button", { name: "General", exact: true }).click();
+  await page.getByRole("button", { name: "Preferences", exact: true }).click();
   await expect(
     page.getByRole("combobox", { name: "Shortcut behavior" }),
   ).toBeVisible();
-  for (const section of ["History", "Models", "About", "Advanced", "General"]) {
+  for (const section of [
+    "History",
+    "Models",
+    "About",
+    "Advanced",
+    "Preferences",
+  ]) {
     await page
       .getByRole("navigation")
       .getByRole("button", { name: section, exact: true })
@@ -287,7 +295,7 @@ test("top navigation remains clickable after repeated scrolling and selection at
   }
   const bounds = await page.getByRole("main").boundingBox();
   const nav = await page.getByRole("navigation").boundingBox();
-  expect(bounds!.y).toBeGreaterThanOrEqual(nav!.y + nav!.height);
+  expect(bounds!.x).toBeGreaterThanOrEqual(nav!.x + nav!.width);
   await page.screenshot({ path: "test-results/compact.png" });
 });
 
@@ -341,6 +349,7 @@ test("keyboard selection, shortcut capture, and theme switching work", async ({
   page,
 }) => {
   const behavior = page.getByRole("combobox", { name: "Shortcut behavior" });
+  await page.getByRole("button", { name: "Shortcuts", exact: true }).click();
   await behavior.focus();
   await page.keyboard.press("ArrowDown");
   await expect(
@@ -359,10 +368,11 @@ test("keyboard selection, shortcut capture, and theme switching work", async ({
   await expect(
     page.getByRole("button", { name: "Cleanup shortcut", exact: true }),
   ).toHaveText("Ctrl + Alt + K");
-  await page.getByRole("button", { name: "About", exact: true }).click();
+  await page.getByRole("button", { name: "Appearance", exact: true }).click();
   await page.getByRole("combobox", { name: "Application theme" }).click();
   await page.getByRole("option", { name: "Light", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.getByRole("button", { name: "About", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Donate", exact: true }),
   ).toBeEnabled();
@@ -379,7 +389,7 @@ test("download progress survives navigating away from Models", async ({
   await expect(
     page.getByRole("button", { name: "Cancel download" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "General", exact: true }).click();
+  await page.getByRole("button", { name: "Preferences", exact: true }).click();
   await page.getByRole("button", { name: "Models", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Cancel download" }),
@@ -455,6 +465,7 @@ test("Cleanup is one click away even at the end of a long transcription catalog"
 test("holding a captured Space shortcut does not reopen shortcut capture", async ({
   page,
 }) => {
+  await page.getByRole("button", { name: "Shortcuts", exact: true }).click();
   const shortcut = page.getByRole("button", {
     name: "Cleanup shortcut",
     exact: true,
@@ -544,6 +555,7 @@ test("editing the history limit never saves an empty field as zero", async ({
 test("selection cleanup shortcut can be changed, autosaved, and reset", async ({
   page,
 }) => {
+  await page.getByRole("button", { name: "Shortcuts", exact: true }).click();
   const shortcut = page.getByRole("button", {
     name: "Selection cleanup shortcut",
     exact: true,
@@ -562,6 +574,7 @@ test("selection cleanup shortcut can be changed, autosaved, and reset", async ({
     )
     .toEqual({ key: 74, modifiers: 3 });
   await page.reload();
+  await page.getByRole("button", { name: "Shortcuts", exact: true }).click();
   await expect(shortcut).toHaveText("Ctrl + Alt + J");
   await page
     .getByRole("button", {
@@ -607,6 +620,7 @@ test("shortcut capture pauses only until key release, blur, or navigation", asyn
       return original(action, payload);
     };
   });
+  await page.getByRole("button", { name: "Shortcuts", exact: true }).click();
   const shortcut = page.getByRole("button", {
     name: "Selection cleanup shortcut",
     exact: true,
@@ -644,7 +658,7 @@ test("brand artwork and local typography render in both appearances", async ({
     await page.evaluate(() => document.fonts.check('14px "Gabarito"')),
   ).toBe(true);
   for (const theme of ["Light", "Dark"]) {
-    await page.getByRole("button", { name: "About", exact: true }).click();
+    await page.getByRole("button", { name: "Appearance", exact: true }).click();
     await page.getByRole("combobox", { name: "Application theme" }).click();
     await page.getByRole("option", { name: theme, exact: true }).click();
     const active = theme === "Light" ? ".brand-light" : ".brand-dark";
@@ -653,7 +667,9 @@ test("brand artwork and local typography render in both appearances", async ({
     expect(
       await artwork.evaluate((node) => (node as HTMLImageElement).naturalWidth),
     ).toBeGreaterThan(0);
-    await page.getByRole("button", { name: "General", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Preferences", exact: true })
+      .click();
     await page.setViewportSize({ width: 1280, height: 1080 });
     await page.screenshot({
       path: "test-results/brand-" + theme.toLowerCase() + ".png",
@@ -729,11 +745,16 @@ test("navigation and settings fit the minimum window in both themes", async ({
   await page.evaluate(() => document.fonts.ready);
   const nav = page.getByRole("navigation");
   for (const theme of ["Dark", "Light"]) {
-    await nav.getByRole("button", { name: "About" }).click();
+    await nav.getByRole("button", { name: "Appearance" }).click();
     await page.getByRole("combobox", { name: "Application theme" }).click();
     await page.getByRole("option", { name: theme, exact: true }).click();
     for (const section of [
-      "General",
+      "Preferences",
+      "Shortcuts",
+      "Appearance",
+      "Dictionary",
+      "Performance",
+      "Snippets",
       "Advanced",
       "History",
       "Models",
@@ -746,8 +767,9 @@ test("navigation and settings fit the minimum window in both themes", async ({
       expect(
         await main.evaluate((el) => el.scrollWidth <= el.clientWidth),
       ).toBe(true);
-      if (section === "General") {
+      if (section === "Shortcuts")
         await expect(main.locator(".shortcut")).toHaveCount(4);
+      if (section === "Preferences") {
         expect(
           await main.evaluate((el) => el.scrollHeight <= el.clientHeight),
         ).toBe(true);
@@ -786,7 +808,7 @@ test("snippets autosave, edit and delete", async ({ page }) => {
   await expect
     .poll(saved)
     .toEqual([{ phrase: "my email", replacement: "me@example.org" }]);
-  await page.getByRole("button", { name: "General", exact: true }).click();
+  await page.getByRole("button", { name: "Preferences", exact: true }).click();
   await tab.click();
   await page
     .getByRole("textbox", { name: "Insert", exact: true })
@@ -804,7 +826,10 @@ test("snippets autosave, edit and delete", async ({ page }) => {
 test("notch transparency autosaves and survives reopening Settings", async ({
   page,
 }) => {
-  const advanced = page.getByRole("button", { name: "Advanced", exact: true });
+  const advanced = page.getByRole("button", {
+    name: "Appearance",
+    exact: true,
+  });
   await advanced.click();
   const slider = page.getByRole("slider", { name: "Notch transparency" });
   await expect(slider).toHaveValue("0");
@@ -1062,7 +1087,7 @@ test("an update can be cancelled before installation", async ({ page }) => {
   ).toBeHidden();
 });
 
-test("General keeps the audio controls visible and shortcut labels clear of reset buttons", async ({
+test("Preferences keeps the audio controls visible and shortcut labels clear of reset buttons", async ({
   page,
 }) => {
   for (const [width, height] of [
@@ -1077,6 +1102,7 @@ test("General keeps the audio controls visible and shortcut labels clear of rese
     await expect(
       page.getByRole("slider", { name: "Feedback volume" }),
     ).toBeInViewport({ ratio: 1 });
+    await page.getByRole("button", { name: "Shortcuts", exact: true }).click();
     const overlap = await page.locator(".key-card").evaluateAll((cards) =>
       cards.some((card) => {
         const label = card.querySelector("h3 .info")!.getBoundingClientRect();
@@ -1090,6 +1116,9 @@ test("General keeps the audio controls visible and shortcut labels clear of rese
         );
       }),
     );
+    await page
+      .getByRole("button", { name: "Preferences", exact: true })
+      .click();
     expect(overlap, "Shortcut controls at " + width).toBe(false);
   }
 });
@@ -1134,7 +1163,7 @@ test("missing cleanup runtime links to both downloads and saves the selected eng
     .toBe("C:\\runtime\\cpu\\llama-server.exe");
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "General", exact: true }).first(),
+    page.getByRole("heading", { name: "Preferences", exact: true }).first(),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Set up cleanup" }),
@@ -1220,6 +1249,9 @@ for (const platform of ["linux", "macos"]) {
       await expect(
         page.getByText("Preferred languages", { exact: true }),
       ).toBeVisible();
+      await page
+        .getByRole("button", { name: "Shortcuts", exact: true })
+        .click();
       await expect(page.locator(".key-card")).toHaveCount(2);
       await expect(page.getByText("Mute while recording")).toHaveCount(0);
       await page.getByRole("button", { name: "Models", exact: true }).click();
@@ -1250,7 +1282,7 @@ test("performance profiles autosave and preserve the custom timeout", async ({
   page,
 }) => {
   const advanced = () =>
-    page.getByRole("button", { name: "Advanced", exact: true }).click();
+    page.getByRole("button", { name: "Performance", exact: true }).click();
   await advanced();
   const profile = page.getByRole("combobox", { name: "Performance profile" });
   await expect(profile).toHaveText("Balanced");

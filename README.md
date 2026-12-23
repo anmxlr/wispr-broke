@@ -67,7 +67,7 @@ on your hardware and the model you choose.
 
 ## Performance profiles
 
-In builds with **Settings > Advanced > Performance**, choose a profile based on
+In builds with **Settings > Performance**, choose a profile based on
 how often you dictate. Existing installations keep their previous unload timer
 under Custom. New installations start on Balanced.
 
@@ -97,7 +97,7 @@ optional. Your last verified list stays available offline.
 
 ## Find a transcription model by language
 
-In **Settings > General > Preferred languages**, search by English name, native
+In **Settings > Preferences > Preferred languages**, search by English name, native
 name or language code. **Browse models** opens **Models > Transcriber** with
 models that support all your choices. Switch to any selected language for
 partial matches, or clear your choices to see the full catalog.
@@ -223,7 +223,7 @@ selected in **Models > Cleanup**. The notch previews cleanup, then the result
 replaces the unchanged selection. If nothing is highlighted, all selectable text
 in the focused field is selected and cleaned. Successful insertion preserves your
 previous clipboard; failed insertion keeps the result for manual pasting. Change this shortcut
-under **Settings > General > Selection cleanup shortcut**. It uses no microphone
+under **Settings > Shortcuts > Selection cleanup shortcut**. It uses no microphone
 and does not require a transcription model.
 
 If you type, click, change focus, or change the selection while cleanup runs, the
@@ -250,7 +250,7 @@ the tray menu. You can also run:
 .\target\release\wispr-broke.exe --settings
 ```
 
-Settings has General, Snippets, History, Models, Advanced, and About pages. Change shortcuts,
+Search the Settings sidebar with Ctrl+K (Cmd+K on Mac). Press Enter to open the first matching page. Change shortcuts,
 audio devices, themes, output behavior, and history retention there. Preferences
 save automatically; the footer shows save progress or an error. History actions
 and downloads take effect immediately.

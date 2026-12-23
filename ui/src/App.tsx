@@ -18,6 +18,8 @@ import { isTauri } from "@tauri-apps/api/core";
 import { useUpdates } from "./updates";
 import { Autosave, type SaveStatus } from "./autosave";
 import {
+  BookOpen,
+  Palette,
   Languages,
   AudioLines,
   TextQuote,
@@ -127,7 +129,12 @@ function NotchArtwork() {
 }
 
 const pageDescriptions = {
-  General: "Set up shortcuts, spoken languages and audio devices.",
+  Preferences: "Choose your languages, microphone and audio feedback.",
+  Shortcuts: "Record a key combination for each action.",
+  Appearance: "Choose a theme and preview your display settings.",
+  Performance: "Manage model loading and memory use.",
+  Dictionary:
+    "Help supported speech models recognize names and specialized terms.",
   Snippets: "Say a phrase to insert saved text as you dictate.",
   History: "Saved recordings and transcripts, kept on this device.",
   Models: "Choose the local models for dictation and cleanup.",
@@ -135,16 +142,154 @@ const pageDescriptions = {
   About: "Local dictation, made for your desktop.",
 };
 
-type Page =
-  "General" | "Snippets" | "History" | "Models" | "Advanced" | "About";
+type Page = keyof typeof pageDescriptions;
 const navigation = [
-  { name: "General", icon: AudioLines },
-  { name: "Snippets", icon: TextQuote },
-  { name: "History", icon: History },
-  { name: "Models", icon: Cpu },
-  { name: "Advanced", icon: Settings2 },
-  { name: "About", icon: Info },
+  [
+    "General",
+    [
+      [
+        "Preferences",
+        AudioLines,
+        "languages microphone input channel mute recording audio feedback output device volume shortcut behavior",
+      ],
+      [
+        "Shortcuts",
+        Keyboard,
+        "keyboard dictate transcribe cleanup cancel selection hotkey",
+      ],
+      [
+        "Appearance",
+        Palette,
+        "theme light dark system overlay position transparency notch",
+      ],
+    ],
+  ],
+  [
+    "Dictation",
+    [
+      [
+        "Models",
+        Cpu,
+        "transcriber speech cleanup download engine gpu cpu llama.cpp",
+      ],
+      ["Dictionary", BookOpen, "custom words vocabulary phrases"],
+      ["Snippets", TextQuote, "replacement expansion"],
+      ["History", History, "recordings files transcripts favorites"],
+    ],
+  ],
+  [
+    "System",
+    [
+      [
+        "Performance",
+        SlidersHorizontal,
+        "profile memory ram unload efficiency balanced timer",
+      ],
+      [
+        "Advanced",
+        Settings2,
+        "startup hidden tray output paste clipboard submit transcription voice activity detection chunking trailing space history limit",
+      ],
+      [
+        "About",
+        Info,
+        "version updates donate support language files logs source code",
+      ],
+    ],
+  ],
 ] as const;
+
+function Dashboard({ draft }: { draft: Snapshot }) {
+  return (
+    <Section title="Local processing" icon={Cpu}>
+      <Row label="Transcription" detail={fileName(draft.speechModel)}>
+        On device
+      </Row>
+      <Row label="Cleanup" detail={fileName(draft.enhancerModel)}>
+        {draft.platform && draft.platform !== "windows"
+          ? "CPU"
+          : { auto: "Automatic", cpu: "CPU", gpu: "GPU" }[
+              draft.preferences.cleanupMode ?? "auto"
+            ]}
+      </Row>
+    </Section>
+  );
+}
+function Sidebar({ page, go }: { page: Page; go: (p: Page) => void }) {
+  const [query, setQuery] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const groups = navigation
+    .map(([name, items]) => ({
+      name,
+      items: items.filter(([label, , terms]) =>
+        (label + " " + terms)
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+      ),
+    }))
+    .filter((g) => g.items.length);
+  function choose(p: Page) {
+    setQuery("");
+    go(p);
+  }
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key.toLowerCase() === "k" &&
+        !document.querySelector(".shortcut.recording,[role=listbox]")
+      ) {
+        e.preventDefault();
+        input.current?.select();
+      }
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+  return (
+    <aside className="topbar">
+      <BrandLogo />
+      <label className="find">
+        <Search size={15} />
+        <input
+          ref={input}
+          type="search"
+          aria-label="Search settings"
+          placeholder="Search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setQuery("");
+            if (e.key === "Enter" && groups.length)
+              choose(groups[0].items[0][0]);
+          }}
+        />
+        {!query && (
+          <kbd>{navigator.platform.includes("Mac") ? "Cmd" : "Ctrl"} K</kbd>
+        )}
+      </label>
+      <nav aria-label="Settings sections">
+        {groups.map((group) => (
+          <div key={group.name}>
+            <h2>{group.name}</h2>
+            {group.items.map(([name, Icon]) => (
+              <button
+                key={name}
+                className={"nav-item" + (page === name ? " active" : "")}
+                aria-current={page === name ? "page" : undefined}
+                onClick={() => choose(name)}
+              >
+                <Icon size={16} strokeWidth={1.7} />
+                {name}
+              </button>
+            ))}
+          </div>
+        ))}
+        {!groups.length && <p>No matching settings</p>}
+      </nav>
+    </aside>
+  );
+}
 const options = (values: [string, string][]) =>
   values.map(([value, label]) => ({ value, label }));
 
@@ -166,7 +311,7 @@ export default function App() {
   const updates = useUpdates(() => autosave.current!.flush());
   const [installing, setInstalling] = useState<"cpu" | "gpu" | null>(null);
   const [modelTab, setModelTab] = useState<ModelKind>("speech");
-  const [page, setPage] = useState<Page>("General");
+  const [page, setPage] = useState<Page>("Preferences");
   const [devices, setDevices] = useState<Devices>({ inputs: [], outputs: [] });
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -373,9 +518,19 @@ export default function App() {
     </Row>
   );
 
+  const behavior = selectRow(
+    "shortcutBehavior",
+    "Shortcut behavior",
+    [
+      ["auto", "Auto"],
+      ["hold", "Hold to talk"],
+      ["toggle", "Tap to toggle"],
+    ],
+    "Auto supports a quick tap to toggle and a longer hold to talk.",
+  );
   let content: ReactNode;
   switch (page) {
-    case "General": {
+    case "Preferences": {
       const microphone =
         devices.inputs.find((device) => device.id === p.microphone) ||
         devices.inputs.find((device) => device.isDefault);
@@ -397,102 +552,27 @@ export default function App() {
       };
       content = (
         <>
-          <section className="key-section">
-            <div className="key-heading">
-              <h2>
-                <Keyboard size={20} />
-                Shortcuts
-              </h2>
-              {windows && !draft.llamaServer && (
-                <div className="engine-notice" role="status">
-                  <button
-                    className="text-button"
-                    title="Download llama.cpp for local text cleanup"
-                    aria-label="Set up cleanup"
-                    onClick={() => {
-                      setModelTab("cleanup");
-                      scrollPositions.current.Models = 0;
-                      changePage("Models");
-                    }}
-                  >
-                    <Download size={14} />{" "}
-                    {installing ? "Installing..." : "Download llama.cpp"}
-                  </button>
-                </div>
-              )}
-              {selectRow(
-                "shortcutBehavior",
-                "Shortcut behavior",
-                [
-                  ["auto", "Auto"],
-                  ["hold", "Hold to talk"],
-                  ["toggle", "Tap to toggle"],
-                ],
-                "Auto supports a quick tap to toggle and a longer hold to talk.",
-              )}
-            </div>
-            <div className="key-grid">
-              <article className="key-card">
-                <Mic size={22} strokeWidth={1.7} />
-                <h3>
-                  Dictate
-                  <Tip text="Tap to start dictating, or hold to talk depending on your shortcut behavior." />
-                </h3>
-                <ShortcutInput
-                  label="Transcribe shortcut"
-                  value={p.transcribeShortcut}
-                  onChange={(value) => update("transcribeShortcut", value)}
-                  defaultValue={{ key: 32, modifiers: 2 }}
-                />
-              </article>
-              <article className="key-card">
-                <Sparkles size={22} strokeWidth={1.7} />
-                <h3>
-                  Dictate and clean
-                  <Tip text="Dictate and rewrite the transcript with your local cleanup model." />
-                </h3>
-                <ShortcutInput
-                  label="Cleanup shortcut"
-                  value={p.cleanupShortcut}
-                  onChange={(value) => update("cleanupShortcut", value)}
-                  defaultValue={{ key: 32, modifiers: 6 }}
-                />
-              </article>
-              {windows && (
-                <>
-                  {" "}
-                  <article className="key-card">
-                    <TextCursorInput size={22} strokeWidth={1.7} />
-                    <h3>
-                      Clean selected text
-                      <Tip text="Select text in another app, then press this shortcut to clean it locally. If nothing is selected, all text in the focused field is cleaned. The previous clipboard is preserved after successful insertion." />
-                    </h3>
-                    <ShortcutInput
-                      label="Selection cleanup shortcut"
-                      value={p.selectionCleanupShortcut}
-                      onChange={(value) =>
-                        update("selectionCleanupShortcut", value)
-                      }
-                      defaultValue={{ key: 32, modifiers: 3 }}
-                    />
-                  </article>
-                  <article className="key-card">
-                    <CircleStop size={22} strokeWidth={1.7} />
-                    <h3>
-                      Cancel
-                      <Tip text="Cancel the current recording or cleanup." />
-                    </h3>
-                    <ShortcutInput
-                      label="Cancel shortcut"
-                      value={p.cancelShortcut}
-                      onChange={(value) => update("cancelShortcut", value)}
-                      defaultValue={{ key: 27, modifiers: 0 }}
-                    />
-                  </article>
-                </>
-              )}
-            </div>
-          </section>
+          <div className="quick-controls">
+            {" "}
+            {windows && !draft.llamaServer && (
+              <div className="engine-notice" role="status">
+                <button
+                  className="text-button"
+                  title="Download llama.cpp for local text cleanup"
+                  aria-label="Set up cleanup"
+                  onClick={() => {
+                    setModelTab("cleanup");
+                    scrollPositions.current.Models = 0;
+                    changePage("Models");
+                  }}
+                >
+                  <Download size={14} />{" "}
+                  {installing ? "Installing..." : "Download llama.cpp"}
+                </button>
+              </div>
+            )}
+            {behavior}{" "}
+          </div>{" "}
           <Section
             title="Preferred languages"
             icon={Languages}
@@ -647,210 +727,338 @@ export default function App() {
         />
       );
       break;
-    case "Advanced":
+    case "Shortcuts":
       content = (
         <>
-          <div className="split">
-            <div>
-              {windows && (
-                <Section title="App" icon={Monitor}>
-                  {toggleRow(
-                    "startHidden",
-                    "Start hidden",
-                    "Start Wispr Broke in the tray with Settings closed.",
-                  )}
-                  {toggleRow(
-                    "launchOnStartup",
-                    "Launch on startup",
-                    "Start Wispr Broke when you sign in to Windows.",
-                  )}
-                  {toggleRow(
-                    "showTrayIcon",
-                    "Show tray icon",
-                    "Keep Wispr Broke accessible from the Windows notification area.",
-                  )}
-                  {selectRow(
-                    "overlay",
-                    "Overlay",
-                    [
-                      ["live", "Live"],
-                      ["status", "Status only"],
-                      ["hidden", "Hidden"],
-                    ],
-                    "Show live words, status messages, or hide the notch.",
-                  )}
-                  {selectRow(
-                    "overlayPosition",
-                    "Overlay position",
-                    [
-                      ["top", "Top"],
-                      ["bottom", "Bottom"],
-                    ],
-                    "Position the notch at the top or bottom of your screen.",
-                  )}
-                  <Row
-                    label="Notch transparency"
-                    help="Fade the black background while keeping the waveform and text visible. At 0% the background is solid."
-                    disabled={p.overlay === "hidden"}
-                  >
-                    <input
-                      aria-label="Notch transparency"
-                      className="range"
-                      type="range"
-                      min="0"
-                      max="100"
-                      disabled={p.overlay === "hidden"}
-                      value={p.notchTransparency}
-                      aria-valuetext={String(p.notchTransparency) + "%"}
-                      onChange={(event) =>
-                        update("notchTransparency", Number(event.target.value))
-                      }
-                      style={
-                        {
-                          "--range-progress": String(p.notchTransparency) + "%",
-                        } as React.CSSProperties
-                      }
-                    />
-                    <output className="volume-value">
-                      {p.notchTransparency}%
-                    </output>
-                  </Row>
-                </Section>
-              )}
-              <Section title="Performance">
-                <Row
-                  label="Performance profile"
-                  detail={
-                    {
-                      efficiency: windows
-                        ? "Load on demand. Release speech after 1 minute and cleanup after 30 seconds."
-                        : "Load speech on demand and release it after 1 minute.",
-                      balanced: windows
-                        ? "Preload speech. Release speech after 10 minutes and cleanup after 3 minutes."
-                        : "Preload speech and release it after 10 minutes.",
-                      performance: windows
-                        ? "Preload both models and keep them in memory."
-                        : "Keep the speech model ready in memory.",
-                      custom: windows
-                        ? "Choose how long to keep inactive models in memory."
-                        : "Choose how long to keep speech in memory.",
-                    }[p.performanceProfile]
-                  }
-                >
-                  <Dropdown
-                    label="Performance profile"
-                    value={p.performanceProfile}
-                    onChange={(value) =>
-                      update(
-                        "performanceProfile",
-                        value as Preferences["performanceProfile"],
-                      )
-                    }
-                    options={options([
-                      ["efficiency", "Efficiency"],
-                      ["balanced", "Balanced"],
-                      ["performance", "Performance"],
-                      ["custom", "Custom"],
-                    ])}
-                  />
-                </Row>
-                {p.performanceProfile === "custom" &&
-                  selectRow(
-                    "unloadMinutes",
-                    "Unload models",
-                    [
-                      ["0", "Never"],
-                      ["1", "After 1 minute"],
-                      ["5", "After 5 minutes"],
-                      ["15", "After 15 minutes"],
-                      ["30", "After 30 minutes"],
-                      ["60", "After 1 hour"],
-                      ...(![0, 1, 5, 15, 30, 60].includes(p.unloadMinutes)
-                        ? [
-                            [
-                              String(p.unloadMinutes),
-                              `After ${p.unloadMinutes} minutes`,
-                            ] as [string, string],
-                          ]
-                        : []),
-                    ],
-                    "Unload inactive models to release memory. Reloading adds a delay to the next request.",
-                  )}
-              </Section>
-              <Section title="History" icon={Archive}>
-                <Row
-                  label="History limit"
-                  help="Keep this many recordings, including favorites. Set 0 to disable audio history. A lower limit deletes older entries after you finish editing."
-                >
-                  <HistoryLimitInput
-                    value={p.historyLimit}
-                    onChange={(value) => update("historyLimit", value)}
-                  />
-                  <span className="muted">entries</span>
-                </Row>
-              </Section>
+          {" "}
+          <section className="key-section">
+            <div className="key-heading">
+              <h2>
+                <Keyboard size={20} />
+                Shortcuts
+              </h2>
+              {behavior}{" "}
             </div>
-            <div>
+            <div className="key-grid">
+              <article className="key-card">
+                <Mic size={22} strokeWidth={1.7} />
+                <h3>
+                  Dictate
+                  <Tip text="Tap to start dictating, or hold to talk depending on your shortcut behavior." />
+                </h3>
+                <ShortcutInput
+                  label="Transcribe shortcut"
+                  value={p.transcribeShortcut}
+                  onChange={(value) => update("transcribeShortcut", value)}
+                  defaultValue={{ key: 32, modifiers: 2 }}
+                />
+              </article>
+              <article className="key-card">
+                <Sparkles size={22} strokeWidth={1.7} />
+                <h3>
+                  Dictate and clean
+                  <Tip text="Dictate and rewrite the transcript with your local cleanup model." />
+                </h3>
+                <ShortcutInput
+                  label="Cleanup shortcut"
+                  value={p.cleanupShortcut}
+                  onChange={(value) => update("cleanupShortcut", value)}
+                  defaultValue={{ key: 32, modifiers: 6 }}
+                />
+              </article>
               {windows && (
                 <>
                   {" "}
-                  <Section title="Output" icon={CornerDownLeft}>
-                    {selectRow(
-                      "pasteMethod",
-                      "Paste method",
-                      [
-                        ["direct", "Direct typing"],
-                        ["clipboard", "Clipboard (Ctrl+V)"],
-                      ],
-                      "Insert text into the focused application using typing or the clipboard.",
-                    )}
-                    <Row
-                      label="Clipboard handling"
-                      help="Successful insertion preserves your previous clipboard. If insertion fails, the result stays on the clipboard for manual pasting."
-                    >
-                      <span>Automatic</span>
-                    </Row>
-                    {selectRow(
-                      "autoSubmit",
-                      "Auto submit",
-                      [
-                        ["off", "Off"],
-                        ["enter", "Enter"],
-                        ["controlEnter", "Ctrl+Enter"],
-                      ],
-                      "Optionally send Enter or Ctrl+Enter after inserting the text.",
-                    )}
-                  </Section>
+                  <article className="key-card">
+                    <TextCursorInput size={22} strokeWidth={1.7} />
+                    <h3>
+                      Clean selected text
+                      <Tip text="Select text in another app, then press this shortcut to clean it locally. If nothing is selected, all text in the focused field is cleaned. The previous clipboard is preserved after successful insertion." />
+                    </h3>
+                    <ShortcutInput
+                      label="Selection cleanup shortcut"
+                      value={p.selectionCleanupShortcut}
+                      onChange={(value) =>
+                        update("selectionCleanupShortcut", value)
+                      }
+                      defaultValue={{ key: 32, modifiers: 3 }}
+                    />
+                  </article>
+                  <article className="key-card">
+                    <CircleStop size={22} strokeWidth={1.7} />
+                    <h3>
+                      Cancel
+                      <Tip text="Cancel the current recording or cleanup." />
+                    </h3>
+                    <ShortcutInput
+                      label="Cancel shortcut"
+                      value={p.cancelShortcut}
+                      onChange={(value) => update("cancelShortcut", value)}
+                      defaultValue={{ key: 27, modifiers: 0 }}
+                    />
+                  </article>
                 </>
               )}
-              <Section title="Transcription" icon={Type}>
-                {toggleRow(
-                  "voiceActivityDetection",
-                  "Voice activity detection",
-                  "Skip silent audio when supported by the transcription engine.",
+            </div>
+          </section>
+        </>
+      );
+      break;
+    case "Dictionary":
+      content = (
+        <Section title="Vocabulary" icon={BookOpen}>
+          {" "}
+          <Row
+            label="Custom words"
+            help="Names and phrases to help supported transcription engines recognize your vocabulary."
+          >
+            <WordEditor
+              words={p.customWords}
+              onChange={(value) => update("customWords", value)}
+            />
+          </Row>
+        </Section>
+      );
+      break;
+    case "Appearance":
+      content = (
+        <>
+          <Section title="Theme" icon={Palette}>
+            {" "}
+            {selectRow(
+              "appTheme",
+              "Application theme",
+              [
+                ["dark", "Dark"],
+                ["light", "Light"],
+                ["system", "System"],
+              ],
+              "Choose your preferred appearance. Changes save automatically.",
+            )}
+          </Section>
+          {windows && (
+            <Section title="Notch" icon={Monitor}>
+              <div
+                className={"preview " + p.overlayPosition}
+                aria-label="Notch preview"
+              >
+                {p.overlay === "hidden" ? (
+                  "Notch hidden"
+                ) : (
+                  <div
+                    className="sample"
+                    style={{
+                      backgroundColor:
+                        "rgba(0,0,0," + (1 - p.notchTransparency / 100) + ")",
+                    }}
+                  >
+                    {p.overlay === "live" ? (
+                      "A thought, made clear."
+                    ) : (
+                      <NotchArtwork />
+                    )}
+                  </div>
                 )}
-                {toggleRow(
-                  "longAudioChunking",
-                  "Long audio chunking",
-                  "Split long audio at pauses for supported batch transcription models.",
+              </div>{" "}
+              {selectRow(
+                "overlay",
+                "Overlay",
+                [
+                  ["live", "Live"],
+                  ["status", "Status only"],
+                  ["hidden", "Hidden"],
+                ],
+                "Show live words, status messages, or hide the notch.",
+              )}
+              {selectRow(
+                "overlayPosition",
+                "Overlay position",
+                [
+                  ["top", "Top"],
+                  ["bottom", "Bottom"],
+                ],
+                "Position the notch at the top or bottom of your screen.",
+              )}
+              <Row
+                label="Notch transparency"
+                help="Fade the black background while keeping the waveform and text visible. At 0% the background is solid."
+                disabled={p.overlay === "hidden"}
+              >
+                <input
+                  aria-label="Notch transparency"
+                  className="range"
+                  type="range"
+                  min="0"
+                  max="100"
+                  disabled={p.overlay === "hidden"}
+                  value={p.notchTransparency}
+                  aria-valuetext={String(p.notchTransparency) + "%"}
+                  onChange={(event) =>
+                    update("notchTransparency", Number(event.target.value))
+                  }
+                  style={
+                    {
+                      "--range-progress": String(p.notchTransparency) + "%",
+                    } as React.CSSProperties
+                  }
+                />
+                <output className="volume-value">{p.notchTransparency}%</output>
+              </Row>
+            </Section>
+          )}
+        </>
+      );
+      break;
+    case "Performance":
+      content = (
+        <>
+          <Dashboard draft={draft} />{" "}
+          <Section title="Performance">
+            <Row
+              label="Performance profile"
+              detail={
+                {
+                  efficiency: windows
+                    ? "Load on demand. Release speech after 1 minute and cleanup after 30 seconds."
+                    : "Load speech on demand and release it after 1 minute.",
+                  balanced: windows
+                    ? "Preload speech. Release speech after 10 minutes and cleanup after 3 minutes."
+                    : "Preload speech and release it after 10 minutes.",
+                  performance: windows
+                    ? "Preload both models and keep them in memory."
+                    : "Keep the speech model ready in memory.",
+                  custom: windows
+                    ? "Choose how long to keep inactive models in memory."
+                    : "Choose how long to keep speech in memory.",
+                }[p.performanceProfile]
+              }
+            >
+              <Dropdown
+                label="Performance profile"
+                value={p.performanceProfile}
+                onChange={(value) =>
+                  update(
+                    "performanceProfile",
+                    value as Preferences["performanceProfile"],
+                  )
+                }
+                options={options([
+                  ["efficiency", "Efficiency"],
+                  ["balanced", "Balanced"],
+                  ["performance", "Performance"],
+                  ["custom", "Custom"],
+                ])}
+              />
+            </Row>
+            {p.performanceProfile === "custom" &&
+              selectRow(
+                "unloadMinutes",
+                "Unload models",
+                [
+                  ["0", "Never"],
+                  ["1", "After 1 minute"],
+                  ["5", "After 5 minutes"],
+                  ["15", "After 15 minutes"],
+                  ["30", "After 30 minutes"],
+                  ["60", "After 1 hour"],
+                  ...(![0, 1, 5, 15, 30, 60].includes(p.unloadMinutes)
+                    ? [
+                        [
+                          String(p.unloadMinutes),
+                          `After ${p.unloadMinutes} minutes`,
+                        ] as [string, string],
+                      ]
+                    : []),
+                ],
+                "Unload inactive models to release memory. Reloading adds a delay to the next request.",
+              )}
+          </Section>
+        </>
+      );
+      break;
+    case "Advanced":
+      content = (
+        <>
+          {windows && (
+            <Section title="App" icon={Monitor}>
+              {toggleRow(
+                "startHidden",
+                "Start hidden",
+                "Start Wispr Broke in the tray with Settings closed.",
+              )}
+              {toggleRow(
+                "launchOnStartup",
+                "Launch on startup",
+                "Start Wispr Broke when you sign in to Windows.",
+              )}
+              {toggleRow(
+                "showTrayIcon",
+                "Show tray icon",
+                "Keep Wispr Broke accessible from the Windows notification area.",
+              )}
+            </Section>
+          )}
+          {windows && (
+            <>
+              {" "}
+              <Section title="Output" icon={CornerDownLeft}>
+                {selectRow(
+                  "pasteMethod",
+                  "Paste method",
+                  [
+                    ["direct", "Direct typing"],
+                    ["clipboard", "Clipboard (Ctrl+V)"],
+                  ],
+                  "Insert text into the focused application using typing or the clipboard.",
                 )}
                 <Row
-                  label="Custom words"
-                  help="Names and phrases to help supported transcription engines recognize your vocabulary."
+                  label="Clipboard handling"
+                  help="Successful insertion preserves your previous clipboard. If insertion fails, the result stays on the clipboard for manual pasting."
                 >
-                  <WordEditor
-                    words={p.customWords}
-                    onChange={(value) => update("customWords", value)}
-                  />
+                  <span>Automatic</span>
                 </Row>
-                {toggleRow(
-                  "appendTrailingSpace",
-                  "Append trailing space",
-                  "Add a space after inserted text.",
+                {selectRow(
+                  "autoSubmit",
+                  "Auto submit",
+                  [
+                    ["off", "Off"],
+                    ["enter", "Enter"],
+                    ["controlEnter", "Ctrl+Enter"],
+                  ],
+                  "Optionally send Enter or Ctrl+Enter after inserting the text.",
                 )}
               </Section>
-            </div>
-          </div>
+            </>
+          )}
+          <Section title="Transcription" icon={Type}>
+            {toggleRow(
+              "voiceActivityDetection",
+              "Voice activity detection",
+              "Skip silent audio when supported by the transcription engine.",
+            )}
+            {toggleRow(
+              "longAudioChunking",
+              "Long audio chunking",
+              "Split long audio at pauses for supported batch transcription models.",
+            )}
+            {toggleRow(
+              "appendTrailingSpace",
+              "Append trailing space",
+              "Add a space after inserted text.",
+            )}
+          </Section>
+          <Section title="History" icon={Archive}>
+            <Row
+              label="History limit"
+              help="Keep this many recordings, including favorites. Set 0 to disable audio history. A lower limit deletes older entries after you finish editing."
+            >
+              <HistoryLimitInput
+                value={p.historyLimit}
+                onChange={(value) => update("historyLimit", value)}
+              />
+              <span className="muted">entries</span>
+            </Row>
+          </Section>
         </>
       );
       break;
@@ -913,16 +1121,6 @@ export default function App() {
                     options={[{ value: "en", label: "English (English)" }]}
                   />
                 </Row>
-                {selectRow(
-                  "appTheme",
-                  "Application theme",
-                  [
-                    ["dark", "Dark"],
-                    ["light", "Light"],
-                    ["system", "System"],
-                  ],
-                  "Choose your preferred appearance. Changes save automatically.",
-                )}
                 <Row
                   label="Support development"
                   help="Open Razorpay in your browser to support Wispr Broke."
@@ -977,26 +1175,7 @@ export default function App() {
   return (
     <Tooltip.Provider delayDuration={350}>
       <div className="app-shell">
-        <header className="topbar">
-          <BrandLogo />
-          <nav aria-label="Settings sections">
-            {navigation.map(({ name, icon: Icon }) => (
-              <button
-                key={name}
-                className={`nav-item${page === name ? " active" : ""}`}
-                aria-current={page === name ? "page" : undefined}
-                onClick={() => changePage(name)}
-              >
-                {name === "General" ? (
-                  <span className="voice-mark" aria-hidden="true" />
-                ) : (
-                  <Icon size={17} strokeWidth={1.8} />
-                )}
-                <span>{name}</span>
-              </button>
-            ))}
-          </nav>
-        </header>
+        <Sidebar page={page} go={changePage} />
         <main
           className="content-scroll"
           ref={scroller}
@@ -1006,7 +1185,7 @@ export default function App() {
             <header className="page-heading">
               <h1 className="page-title">{page}</h1>
               <p>{pageDescriptions[page]}</p>
-              <NotchArtwork />
+              {page === "Preferences" && <NotchArtwork />}
             </header>
             {content}
           </div>
