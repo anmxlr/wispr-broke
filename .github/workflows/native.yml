@@ -1,20 +1,14 @@
 name: Native desktop checks
 on:
   workflow_dispatch:
-    inputs:
-      resume_run:
-        description: "Optional successful native run ID for an interrupted draft upload"
-        type: string
-        required: false
   push:
     branches: [main]
   pull_request:
-    paths: ['engine/**', 'native/**', 'src/engine.rs', 'src/live_speech.rs', '.github/workflows/native.yml']
+    paths: ['icons/png/**', 'ui/**', 'models/**', 'src/**', 'engine/**', 'native/**', 'src/engine.rs', 'src/live_speech.rs', '.github/workflows/native.yml']
 permissions:
   contents: read
 jobs:
   speech:
-    if: "!inputs.resume_run"
     strategy:
       fail-fast: false
       matrix:
@@ -65,56 +59,3 @@ jobs:
           name: desktop-${{ matrix.os }}
           path: wispr-broke-*
           if-no-files-found: error
-
-  release:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: speech
-    runs-on: ubuntu-24.04
-    permissions:
-      actions: read
-      contents: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - name: Stage both tested archives in a draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(awk -F'"' '/^version = /{print $2; exit}' native/Cargo.toml)
-          gh run download "$GITHUB_RUN_ID" -n desktop-macos-15
-          gh run download "$GITHUB_RUN_ID" -n desktop-ubuntu-24.04
-          sha256sum wispr-broke-macos-arm64.zip wispr-broke-linux-x64.tar.gz > SHA256SUMS
-          gh release create "desktop-v$version" --draft --latest=false --target "$GITHUB_SHA" --title "Wispr Broke v$version for macOS and Linux" --notes-file native/README.md SHA256SUMS wispr-broke-macos-arm64.zip wispr-broke-linux-x64.tar.gz
-
-  resume:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.resume_run != ''
-    runs-on: ubuntu-24.04
-    permissions:
-      actions: read
-      contents: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - name: Restore missing archives to the matching draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN: ${{ inputs.resume_run }}
-        run: |
-          set -euo pipefail
-          [[ "$RUN" =~ ^[0-9]+$ ]]
-          version=$(awk -F'"' '/^version = /{print $2; exit}' native/Cargo.toml)
-          tag="desktop-v$version"
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq 'select(.conclusion=="success" and .path==".github/workflows/native.yml" and .head_branch=="main" and .event=="push") | .head_sha')
-          [[ -n "$sha" && "$sha" == "$(gh release view "$tag" --json isDraft,targetCommitish --jq 'select(.isDraft) | .targetCommitish')" ]]
-          gh release download "$tag" -p SHA256SUMS
-          gh run download "$RUN" -n desktop-macos-15
-          gh run download "$RUN" -n desktop-ubuntu-24.04
-          files=(wispr-broke-macos-arm64.zip wispr-broke-linux-x64.tar.gz)
-          sha256sum "${files[@]}" | diff - SHA256SUMS
-          for file in "${files[@]}"; do
-            if ! gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq "$file"; then
-              gh release upload "$tag" "$file"
-            fi
-          done
