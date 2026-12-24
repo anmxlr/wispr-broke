@@ -398,6 +398,11 @@ pub struct MeetingInput {
 }
 impl MeetingInput {
     pub fn open(mic: bool, id: &str, channel: usize) -> Result<Self> {
+        let input = Self::initialize(mic, id, channel)?;
+        unsafe { input.client.Start()? };
+        Ok(input)
+    }
+    fn initialize(mic: bool, id: &str, channel: usize) -> Result<Self> {
         unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
         let com = Com;
         let endpoint = device(mic, id)?;
@@ -421,7 +426,6 @@ impl MeetingInput {
         unsafe {
             client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2_000_000, 0, &format, None)?;
             let capture = client.GetService::<IAudioCaptureClient>()?;
-            client.Start()?;
             Ok(Self {
                 client,
                 capture,
@@ -468,6 +472,14 @@ impl Drop for MeetingInput {
 #[cfg(test)]
 mod feedback_tests {
     use super::*;
+
+    #[test]
+    #[ignore = "Requires Windows speakers and microphone devices. Neither stream is started."]
+    fn meeting_endpoints_accept_simultaneous_pcm_formats() -> Result<()> {
+        let _output = MeetingInput::initialize(false, "", 0)?;
+        let _microphone = MeetingInput::initialize(true, "", 0)?;
+        Ok(())
+    }
 
     fn energy(samples: &[i16], start: f64, end: f64, frequency: f64) -> f64 {
         let from = (start * RATE as f64) as usize;

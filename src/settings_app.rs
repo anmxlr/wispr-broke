@@ -343,6 +343,10 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
         #[cfg(windows)]
         "update_install" => {
             ensure!(!backend.smoke, "Installation is disabled during checks.");
+            ensure!(
+                !backend.meetings.busy(),
+                "Finish the meeting task before updating."
+            );
             let download = backend
                 .download
                 .lock()
@@ -541,10 +545,9 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
                 "directory": library.directory, "downloading": downloading
             }))
         }
-        #[cfg(windows)]
         "uv_setup" => {
-            integration::open(
-                HWND(owner as *mut _),
+            open(
+                owner,
                 "https://docs.astral.sh/uv/getting-started/installation/",
             )?;
             Ok(Value::Null)

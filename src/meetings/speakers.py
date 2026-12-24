@@ -1,4 +1,5 @@
 """Private stdin/stdout worker. No network, audio outside the session, or disk embeddings."""
+import hashlib
 import json
 import sys
 import tarfile
@@ -105,11 +106,15 @@ class Diarizer:
 def main():
     folder, embedding = map(Path, sys.argv[1:3])
     model = folder / "segmentation.onnx"
-    if not model.exists():
+    digest = "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079"
+    if not model.is_file() or hashlib.sha256(model.read_bytes()).hexdigest() != digest:
         with tarfile.open(folder / "segmentation.tar.bz2", "r:bz2") as archive:
             entry = archive.extractfile("sherpa-onnx-pyannote-segmentation-3-0/model.onnx")
             temp = model.with_suffix(".tmp")
-            temp.write_bytes(entry.read())
+            data = entry.read(5992914)
+            if hashlib.sha256(data).hexdigest() != digest:
+                raise ValueError("Invalid segmentation model")
+            temp.write_bytes(data)
             temp.replace(model)
     engine = Diarizer(model, embedding)
     print("true", flush=True)
