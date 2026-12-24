@@ -327,3 +327,19 @@ time {
 .meeting-fix small {
   color: var(--muted);
 }
+
+.meeting-check {
+  padding: 16px 20px;
+}
+.meeting-check > p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.meeting-check input {
+  width: 100%;
+}
+.meeting-check .meeting-turns {
+  max-height: 32vh;
+  margin-top: 10px;
+}

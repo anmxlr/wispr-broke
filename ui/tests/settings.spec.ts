@@ -1518,6 +1518,14 @@ test("meeting models, floating transcript, recording controls and name review", 
   await expect(page.getByText("Sam", { exact: true })).toBeVisible();
   await button("Generate notes").click();
   await expect(page.getByText("Review mockups with Sam")).toBeVisible();
+  await page.getByLabel("Check against transcript").fill("feedback SAM");
+  await expect(page.locator(".meeting-check article")).toContainText(
+    "Sam00:01",
+  );
+  await page.getByLabel("Check against transcript").fill("Missing");
+  await expect(
+    page.getByText("No matching turns.", { exact: false }),
+  ).toBeVisible();
   await button("Transcript").click();
   await button("Correct speaker at 00:01").click();
   await page.getByRole("combobox", { name: "Assign this turn" }).click();

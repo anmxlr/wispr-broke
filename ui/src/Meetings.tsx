@@ -592,7 +592,57 @@ function People({ note, session }: { note: Meeting; session: Session }) {
   );
 }
 
-function GeneratedNotes({ text }: { text: string }) {
+function CheckTranscript({ note }: { note: Meeting }) {
+  const [query, setQuery] = useState("");
+  const [count, show] = useState(5);
+  const words = query.toLowerCase().trim().split(/\s+/);
+  const matches = query.trim()
+    ? note.turns.filter((t) => {
+        const content = (speaker(note, t.speaker) + " " + t.text).toLowerCase();
+        return words.every((w) => content.includes(w));
+      })
+    : [];
+  return (
+    <section className="panel meeting-check">
+      <p>
+        Generated notes can misattribute tasks. Check them against the
+        transcript.
+      </p>
+      <input
+        type="search"
+        aria-label="Check against transcript"
+        placeholder="Search the transcript for a name, task or date"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          show(5);
+        }}
+      />
+      {query.trim() && (
+        <div className="meeting-turns">
+          {!matches.length && (
+            <p role="status">No matching turns. Try fewer words.</p>
+          )}
+          {matches.slice(0, count).map((t, i) => (
+            <article key={i}>
+              <div>
+                <strong>{speaker(note, t.speaker)}</strong>
+                <time>{time(t.start)}</time>
+              </div>
+              <p>{t.text}</p>
+            </article>
+          ))}
+          {matches.length > count && (
+            <button onClick={() => show(count + 10)}>More matches</button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function GeneratedNotes({ note }: { note: Meeting }) {
+  const text = note.summary;
   if (!text)
     return (
       <div className="panel meeting-notes">
@@ -617,10 +667,7 @@ function GeneratedNotes({ text }: { text: string }) {
           );
         })}
       </div>
-      <p>
-        Generated locally. Check names, dates and decisions against the
-        transcript.
-      </p>
+      <CheckTranscript note={note} />
     </>
   );
 }
@@ -692,7 +739,7 @@ function Detail({ session }: { session: Session }) {
       ) : tab === "Speakers" ? (
         <People note={note} session={session} />
       ) : (
-        <GeneratedNotes text={note.summary} />
+        <GeneratedNotes note={note} />
       )}
       {!busy && (
         <div className="meeting-actions">
