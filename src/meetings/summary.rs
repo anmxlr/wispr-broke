@@ -24,7 +24,7 @@ fn prompts(note: &Meeting, system: Option<&str>) -> Result<Vec<String>> {
         .collect::<Vec<_>>()
         .join(", ");
     let header = format!(
-        "Summarize this meeting. Include only stated decisions and explicit action items. Do not infer tasks, dates or owners.\n\n{}\nDuration: {} seconds\nParticipants: {people}\n----------\n",
+        "Write concise meeting notes. Keep suggestions separate from confirmed decisions. List each explicit commitment once. Do not infer tasks, dates or owners.\n\n{}\nDuration: {} seconds\nParticipants: {people}\n----------\n",
         note.title,
         note.duration / 1000
     );
@@ -100,6 +100,26 @@ fn generate(settings: &Settings, path: &Path, jobs: &[String]) -> Result<Vec<Str
     server.summarize(jobs)
 }
 
+// Never deduplicate across headings or change free-form text. Repeated
+// commitments in two independent sections can be meaningful.
+fn remove_repeated_bullets(text: &str) -> String {
+    let mut seen = BTreeSet::new();
+    text.trim()
+        .lines()
+        .filter(|line| {
+            let t = line.trim_start();
+            if t.starts_with("* ") || t.starts_with("- ") {
+                return seen.insert(*line);
+            }
+            if !t.is_empty() {
+                seen.clear();
+            }
+            true
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub fn run(settings: &Settings, dir: &Path, note: &mut Meeting) -> Result<()> {
     let model = models::find(&note.summary_model)?;
     let root = model_dir(settings);
@@ -108,7 +128,10 @@ pub fn run(settings: &Settings, dir: &Path, note: &mut Meeting) -> Result<()> {
         "Download the meeting summarizer first."
     );
     let jobs = prompts(note, model.system.as_deref())?;
-    let parts = generate(settings, &root.join(&model.file), &jobs)?;
+    let parts: Vec<_> = generate(settings, &root.join(&model.file), &jobs)?
+        .iter()
+        .map(|s| remove_repeated_bullets(s))
+        .collect();
     note.summary = if parts.len() == 1 {
         parts[0].trim().to_owned()
     } else {
@@ -125,6 +148,17 @@ pub fn run(settings: &Settings, dir: &Path, note: &mut Meeting) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn removes_only_identical_bullets_in_the_same_section() {
+        let actual = remove_repeated_bullets(
+            "Tasks\n* Send it\n* Read it\n* Send it\nFriday\n* Send it\n* Send it tomorrow",
+        );
+        assert_eq!(
+            actual,
+            "Tasks\n* Send it\n* Read it\nFriday\n* Send it\n* Send it tomorrow"
+        );
+    }
+
     #[test]
     fn prompt_is_single_user_message_and_respects_unicode_boundaries() {
         let note = Meeting {
