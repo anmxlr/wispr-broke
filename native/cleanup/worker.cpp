@@ -8,8 +8,10 @@
 int main(int argc, char **argv) {
     if (argc != 3) return 1;
     std::string input(std::istreambuf_iterator<char>(std::cin), {});
-    if (input.empty() || input.size() > 768) return 1;
-    const auto prompt = std::string(argv[2]) == "legacy"
+    const bool meeting = std::string(argv[2]) == "meeting";
+    const int budget = meeting ? 2048 : 512;
+    if (input.empty() || input.size() > (meeting ? 14000 : 768)) return 1;
+    const auto prompt = meeting ? input : std::string(argv[2]) == "legacy"
         ? "<|user|>\n" + input + "<|im_end|>\n<|assistant|>\n"
         : "<|im_start|>user\n" + input + "<|im_end|>\n<|im_start|>assistant\n";
     llama_backend_init();
@@ -18,12 +20,12 @@ int main(int argc, char **argv) {
     auto *model = llama_model_load_from_file(argv[1], params);
     if (!model) return 2;
     auto *vocab = llama_model_get_vocab(model);
-    std::vector<llama_token> tokens(1024);
+    std::vector<llama_token> tokens(meeting ? 14336 : 1024);
     int n = llama_tokenize(vocab, prompt.data(), prompt.size(), tokens.data(), tokens.size(), true, true);
     if (n <= 0) return 4;
-    // Allow the entire prompt plus all 512 generated tokens.
+    // Allow the entire prompt plus the generation budget.
     auto cp = llama_context_default_params();
-    cp.n_ctx = ((n + 512 + 255) / 256) * 256;
+    cp.n_ctx = ((n + budget + 255) / 256) * 256;
     cp.n_batch = n < 32 ? 32 : n;
     cp.n_ubatch = cp.n_batch < 256 ? cp.n_batch : 256;
     auto *ctx = llama_init_from_model(model, cp);
@@ -33,7 +35,7 @@ int main(int argc, char **argv) {
     std::string output;
     int status = 5;
     llama_token token;
-    for (int step = 0; step < 512; ++step) {
+    for (int step = 0; step < budget; ++step) {
         if (llama_decode(ctx, batch) != 0) break;
         token = llama_sampler_sample(sampler, ctx, -1);
         if (llama_vocab_is_eog(vocab, token)) {
@@ -44,7 +46,7 @@ int main(int argc, char **argv) {
         int len = llama_token_to_piece(vocab, token, piece, sizeof(piece), 0, true);
         if (len <= 0) break;
         output.append(piece, len);
-        if (output.size() > 3072) break;
+        if (output.size() > (meeting ? 65536 : 3072)) break;
         batch = llama_batch_get_one(&token, 1);
     }
     if (!status) std::cout << output;

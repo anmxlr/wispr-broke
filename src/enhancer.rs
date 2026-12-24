@@ -116,7 +116,39 @@ impl Enhancer {
         })
     }
 
+    // Meeting notes permit multiple paragraphs and much longer output than dictation.
+    pub fn summarize(&self, prompts: &[String]) -> Result<Vec<String>> {
+        let run = |config: &Self, gpu: bool| -> Result<Vec<String>> {
+            let (_server, port, key) = config.server_with_context(gpu, "16384")?;
+            prompts.iter().map(|prompt|{
+                let body=serde_json::to_vec(&json!({"prompt":prompt,"temperature":0.3,"n_predict":2048,"stream":false,"cache_prompt":false,"stop":["<|im_end|>","<|im_start|>"]}))?;
+                let mut buf=Vec::new();
+                let result=request(port,&key,w!("POST"),w!("/completion"),&body,240_000,|part|{
+                    ensure!(buf.len()+part.len()<2_000_000,"Summary too large.");
+                    buf.extend_from_slice(part);
+                    Ok(())
+                })?;
+                ensure!(result==200,"Summary request failed (HTTP {result}).");
+                let data:Value=serde_json::from_slice(&buf)?;
+                ensure!(data["stop_type"]!="limit"&&data["truncated"]!=true,"Incomplete summary. Your transcript is safe.");
+                let text=data["content"].as_str().unwrap_or_default().trim();
+                ensure!(!text.is_empty(),"Empty summary.");
+                Ok(text.to_owned())
+            }).collect()
+        };
+        match self.mode {
+            CleanupMode::Cpu => run(self, false),
+            CleanupMode::Gpu => run(self, true),
+            CleanupMode::Auto if self.cpu_server.as_ref() == Some(&self.server) => run(self, false),
+            CleanupMode::Auto => run(self, true).or_else(|_| run(&self.cpu(), false)),
+        }
+    }
+
     fn start_server(&self, gpu: bool) -> Result<(Server, u16, String)> {
+        self.server_with_context(gpu, "1536")
+    }
+
+    fn server_with_context(&self, gpu: bool, context: &str) -> Result<(Server, u16, String)> {
         crate::settings::validate_file(&self.server, "exe", "llama-server")?;
         let mut nonce = [0u8; 24];
         unsafe { BCryptGenRandom(None, &mut nonce, BCRYPT_USE_SYSTEM_PREFERRED_RNG).ok()? };
@@ -147,7 +179,7 @@ impl Enhancer {
             .arg(&self.model)
             .args([
                 "--ctx-size",
-                "1536",
+                context,
                 "--batch-size",
                 "1024",
                 "--ubatch-size",
