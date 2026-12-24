@@ -108,3 +108,61 @@ pub fn window(path: &Path, start: usize, count: usize) -> Result<Vec<u8>> {
     bytes.truncate(bytes.len() / 2 * 2);
     Ok(bytes)
 }
+
+/// Prefer a shared pause near the end of a window. Each input advances by
+/// exactly the same count, so a cut cannot duplicate speech or shift a track.
+pub fn boundary(remote: &[u8], mic: &[u8]) -> usize {
+    const FRAME: usize = RATE / 50;
+    const N: usize = 8; // 160 ms
+    const TAIL: usize = 2 * RATE / FRAME;
+    let mut energy = [0u64; TAIL];
+    for bytes in [remote, mic] {
+        for (slot, frame) in energy.iter_mut().zip(
+            bytes
+                .get(2 * (BLOCK - TAIL * FRAME)..)
+                .unwrap_or_default()
+                .chunks(2 * FRAME),
+        ) {
+            *slot += frame
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|s| {
+                    let x = i64::from(i16::from_le_bytes(*s));
+                    (x * x) as u64
+                })
+                .sum::<u64>();
+        }
+    }
+    let (i, _) = energy
+        .windows(N)
+        .enumerate()
+        .rev()
+        .min_by_key(|(_, segment)| {
+            // Treat very low noise as silence, favoring the latest such pause.
+            segment
+                .iter()
+                .sum::<u64>()
+                .max((N * FRAME * 64 * 64) as u64)
+        })
+        .unwrap();
+    BLOCK - (TAIL - i - N / 2) * FRAME
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_at_a_pause_shared_by_both_tracks() {
+        let mut a = vec![100; BLOCK * 2];
+        let mut b = a.clone();
+        let gap = BLOCK - RATE;
+        a[2 * gap..2 * (gap + RATE / 4)].fill(0);
+        b[2 * gap..2 * (gap + RATE / 4)].fill(0);
+        a[2 * (BLOCK - RATE / 2)..].fill(0);
+        let cut = boundary(&a, &b);
+        assert!((gap..gap + RATE / 4).contains(&cut));
+        assert!(boundary(&a, &[]) > BLOCK - RATE / 2);
+    }
+}

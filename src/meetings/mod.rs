@@ -178,7 +178,40 @@ impl Manager {
                 meetings.sort_by(|a, b| b["id"].as_str().cmp(&a["id"].as_str()));
                 Ok(json!(meetings))
             }
-            "meeting_read" => Ok(serde_json::to_value(Meeting::load(&session(&root, id)?)?)?),
+            "meeting_read" => {
+                let dir = session(&root, id)?;
+                let mut value = serde_json::to_value(Meeting::load(&dir)?)?;
+                value["audio"] = json!(dir.join("remote.pcm").is_file());
+                Ok(value)
+            }
+            "meeting_clip" => {
+                let dir = session(&root, id)?;
+                let note = Meeting::load(&dir)?;
+                let index = payload["index"]
+                    .as_u64()
+                    .context("Choose a transcript turn.")?;
+                let turn = note
+                    .turns
+                    .get(index as usize)
+                    .context("Missing speaker sample.")?;
+                let path = dir.join(if turn.speaker == 0 {
+                    "mic.pcm"
+                } else {
+                    "remote.pcm"
+                });
+                let pcm = capture::window(
+                    &path,
+                    turn.start * RATE / 1000,
+                    (turn.end - turn.start).min(4000) * RATE / 1000,
+                )?;
+                Ok(json!(
+                    pcm.as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|s| i16::from_le_bytes(*s))
+                        .collect::<Vec<_>>()
+                ))
+            }
             "meeting_install" => {
                 let model = models::find(id)?;
                 self.start("installing", id.to_owned(), move |_, c| {
@@ -400,7 +433,9 @@ impl Manager {
                 {
                     thread::sleep(Duration::from_millis(20));
                 }
-                self.phase("recording");
+                if control.started.load(Ordering::Acquire) {
+                    self.phase("recording");
+                }
             }
             let run = || -> Result<()> {
                 let speaker = models::find(&note.speaker_model)?;
@@ -433,13 +468,25 @@ impl Manager {
                         thread::sleep(Duration::from_millis(100));
                         continue;
                     }
-                    let len = available.min(capture::BLOCK);
+                    // Keep a short final tail together with the previous sentence.
+                    let last = done && available <= capture::BLOCK + RATE * 2;
+                    let mut len = if last {
+                        available
+                    } else {
+                        available.min(capture::BLOCK)
+                    };
+                    let remote_bytes = capture::window(&remote, offset, len)?;
+                    let mic_bytes = if mic.exists() {
+                        capture::window(&mic, offset, len)?
+                    } else {
+                        Vec::new()
+                    };
+                    if !last && len == capture::BLOCK {
+                        len = capture::boundary(&remote_bytes, &mic_bytes);
+                    }
                     let mut batch = Vec::new();
-                    for (path, local) in [(&remote, false), (&mic, true)] {
-                        if local && !path.exists() {
-                            continue;
-                        }
-                        let bytes = capture::window(path, offset, len)?;
+                    for (mut bytes, local) in [(remote_bytes, false), (mic_bytes, true)] {
+                        bytes.truncate(len * 2);
                         let spans = diarizer.turns(&bytes, local)?;
                         for (a, b, speaker, sample) in spans {
                             let pcm = bytes[2 * a..2 * b]

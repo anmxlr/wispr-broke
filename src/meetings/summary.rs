@@ -28,6 +28,7 @@ fn prompts(note: &Meeting, system: Option<&str>) -> Result<Vec<String>> {
         note.title,
         note.duration / 1000
     );
+    let header = header.replace("<|", "< |");
     let mut body = header.clone();
     let mut jobs = Vec::new();
     // UTF-8 byte count is a conservative upper bound for byte fallback tokenization.
@@ -43,6 +44,7 @@ fn prompts(note: &Meeting, system: Option<&str>) -> Result<Vec<String>> {
             sec % 60,
             t.text
         );
+        let line = line.replace("<|", "< |");
         if body.len() + line.len() > budget && body != header {
             jobs.push(chat(system, &body));
             body = header.clone();
@@ -139,6 +141,7 @@ mod tests {
         let parts = prompts(&note, None).unwrap();
         assert!(parts.len() > 1);
         for p in parts {
+            assert!(p.len() <= 13700);
             assert!(!p.contains("<|im_start|>system"));
             assert_eq!(p.matches("<|im_start|>").count(), 2);
         }
