@@ -562,7 +562,7 @@ fn curl() -> Result<Command> {
     }
 }
 
-fn fetch(
+pub(crate) fn fetch(
     url: &str,
     staging: &Path,
     destination: &Path,
@@ -631,7 +631,7 @@ fn fetch(
     Ok(())
 }
 
-fn file_sha256(path: &Path, cancel: &AtomicBool) -> Result<String> {
+pub(crate) fn file_sha256(path: &Path, cancel: &AtomicBool) -> Result<String> {
     let mut digest = Sha256::new();
     let mut input = BufReader::new(fs::File::open(path)?);
     let mut buffer = [0; 128 * 1024];
