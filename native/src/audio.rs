@@ -88,3 +88,32 @@ where
         None,
     )?)
 }
+
+pub struct MeetingInput {
+    _stream: cpal::Stream,
+    packets: std::sync::mpsc::Receiver<AudioPacket>,
+}
+impl MeetingInput {
+    pub fn open(mic: bool, id: &str, channel: usize) -> Result<Self> {
+        anyhow::ensure!(
+            mic || !id.is_empty(),
+            "Select a monitor or virtual input for remote audio."
+        );
+        let p = crate::preferences::Preferences {
+            microphone: id.to_owned(),
+            input_channel: channel,
+            ..Default::default()
+        };
+        let (tx, packets) = std::sync::mpsc::channel();
+        Ok(Self {
+            _stream: capture(tx, &p)?,
+            packets,
+        })
+    }
+    pub fn drain(&self, pcm: &mut Vec<i16>) -> Result<()> {
+        for packet in self.packets.try_iter() {
+            pcm.extend(packet?.into_iter().map(|v| (v * 32767.) as i16));
+        }
+        Ok(())
+    }
+}

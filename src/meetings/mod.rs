@@ -1,0 +1,589 @@
+//! Local meeting sessions are independent of clipboard dictation and its history limit.
+mod capture;
+mod models;
+mod summary;
+
+use crate::{audio::RATE, engine, settings::Settings};
+use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+#[derive(Serialize, Deserialize, Clone)]
+struct Turn {
+    start: usize,
+    end: usize,
+    speaker: i32,
+    text: String,
+    #[serde(skip)]
+    sample: Option<usize>,
+}
+
+#[derive(Default, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct Meeting {
+    id: String,
+    title: String,
+    duration: usize,
+    speaker_model: String,
+    summary_model: String,
+    names: BTreeMap<i32, String>,
+    turns: Vec<Turn>,
+    summary: String,
+    complete: bool,
+}
+
+impl Meeting {
+    fn name(&self, id: i32) -> String {
+        self.names.get(&id).cloned().unwrap_or_else(|| match id {
+            0 => "You".into(),
+            -1 => "Overlapping voices".into(),
+            -2 => "Uncertain".into(),
+            _ => format!("Speaker {id}"),
+        })
+    }
+    fn save(&self, dir: &Path) -> Result<()> {
+        let part = dir.join("pending.json");
+        fs::write(&part, serde_json::to_vec(self)?)?;
+        fs::rename(part, dir.join("meeting.json"))?;
+        Ok(())
+    }
+    fn load(dir: &Path) -> Result<Self> {
+        Ok(serde_json::from_slice(&fs::read(
+            dir.join("meeting.json"),
+        )?)?)
+    }
+}
+
+fn model_dir(settings: &Settings) -> PathBuf {
+    settings.root.join("meeting-models")
+}
+fn session(root: &Path, id: &str) -> Result<PathBuf> {
+    ensure!(
+        id.len() == 13 && id.bytes().all(|b| b.is_ascii_digit()),
+        "Invalid meeting."
+    );
+    Ok(root.join(id))
+}
+#[derive(Default)]
+struct Control {
+    stop: AtomicBool,
+    paused: AtomicBool,
+    muted: AtomicBool,
+    started: AtomicBool,
+    done: AtomicBool,
+    samples: AtomicUsize,
+}
+
+#[derive(Default)]
+struct Activity {
+    control: Arc<Control>,
+    phase: &'static str,
+    id: String,
+    error: String,
+    revision: u64,
+}
+#[derive(Default, Clone)]
+pub struct Manager(Arc<Mutex<Activity>>);
+impl Manager {
+    pub fn busy(&self) -> bool {
+        !self.0.lock().unwrap().phase.is_empty()
+    }
+    fn phase(&self, phase: &'static str) {
+        let mut state = self.0.lock().unwrap();
+        state.phase = phase;
+        state.revision += 1;
+    }
+    fn start(
+        &self,
+        phase: &'static str,
+        id: String,
+        task: impl FnOnce(Manager, Arc<Control>) -> Result<()> + Send + 'static,
+    ) -> Result<Value> {
+        let mut state = self.0.lock().unwrap();
+        ensure!(
+            state.phase.is_empty(),
+            "Finish the active meeting task first."
+        );
+        let control = Arc::new(Control::default());
+        let result = json!(id);
+        *state = Activity {
+            control: control.clone(),
+            phase,
+            id,
+            revision: state.revision + 1,
+            error: String::new(),
+        };
+        let manager = self.clone();
+        thread::spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                task(manager.clone(), control)
+            }));
+            let mut state = manager.0.lock().unwrap();
+            state.error = match result {
+                Ok(Ok(())) => String::new(),
+                Ok(Err(e)) => format!("{e:#}"),
+                Err(_) => "Meeting worker stopped unexpectedly.".into(),
+            };
+            state.phase = "";
+            state.revision += 1;
+        });
+        Ok(result)
+    }
+
+    pub fn request(
+        &self,
+        settings: Settings,
+        speech: engine::Service,
+        action: &str,
+        payload: Value,
+    ) -> Result<Value> {
+        let root = settings.root.join("meetings");
+        let models = model_dir(&settings);
+        let field = |k: &str| payload[k].as_str().unwrap_or_default();
+        let id = field("id");
+        match action {
+            "meeting_status" => {
+                let state = self.0.lock().unwrap();
+                let c = &state.control;
+                Ok(
+                    json!({"id":state.id,"phase":state.phase,"error":state.error,"revision":state.revision,
+                    "seconds":c.samples.load(Ordering::Acquire)/RATE,"paused":c.paused.load(Ordering::Acquire),
+                    "muted":c.muted.load(Ordering::Acquire),"models":models::list(&models)}),
+                )
+            }
+            "meeting_list" => {
+                let mut meetings = Vec::new();
+                if root.exists() {
+                    for entry in fs::read_dir(&root)?.flatten() {
+                        let id = entry.file_name().to_string_lossy().into_owned();
+                        if session(&root, &id).is_err() {
+                            continue;
+                        }
+                        if let Ok(m) = Meeting::load(&entry.path()) {
+                            meetings.push(json!({"id":id,"title":m.title,"duration":m.duration,"complete":m.complete}));
+                        }
+                    }
+                }
+                meetings.sort_by(|a, b| b["id"].as_str().cmp(&a["id"].as_str()));
+                Ok(json!(meetings))
+            }
+            "meeting_read" => Ok(serde_json::to_value(Meeting::load(&session(&root, id)?)?)?),
+            "meeting_install" => {
+                let model = models::find(id)?;
+                self.start("installing", id.to_owned(), move |_, c| {
+                    models::install(&models, &model, &c.stop)
+                })
+            }
+            "meeting_begin" => {
+                let speaker = models::find(field("speaker"))?;
+                let summary = models::find(field("summary"))?;
+                ensure!(
+                    speaker.kind == "speaker" && speaker.installed(&models),
+                    "Install a speaker model first."
+                );
+                ensure!(summary.kind == "summary", "Choose a meeting summarizer.");
+                let auto = payload["automatic"] == true;
+                ensure!(
+                    !auto || summary.installed(&models),
+                    "Download the summary model first."
+                );
+                #[cfg(windows)]
+                ensure!(
+                    !auto || settings.llama_server.is_file(),
+                    "Install llama.cpp in Models > Cleanup first."
+                );
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)?
+                    .as_millis()
+                    .to_string();
+                let dir = session(&root, &now)?;
+                let source = field("source").to_owned();
+                let wav = field("wav").to_owned();
+                let title = field("title").trim().chars().take(120).collect::<String>();
+                let mut note = Meeting {
+                    id: now.clone(),
+                    title: if title.is_empty() {
+                        "New meeting".into()
+                    } else {
+                        title
+                    },
+                    speaker_model: speaker.id,
+                    summary_model: summary.id,
+                    ..Default::default()
+                };
+                let own = field("name").trim().chars().take(64).collect::<String>();
+                if !own.is_empty() {
+                    note.names.insert(0, own);
+                }
+                self.start(
+                    if wav.is_empty() {
+                        "starting"
+                    } else {
+                        "importing"
+                    },
+                    now,
+                    move |manager, c| {
+                        fs::create_dir_all(&root)?;
+                        fs::create_dir(&dir)?;
+                        note.save(&dir)?;
+                        if !wav.is_empty() {
+                            let path = Path::new(&wav);
+                            crate::settings::validate_file(path, "wav", "Meeting audio")?;
+                            models::import(&models, path, &dir)?;
+                        }
+                        manager.process(
+                            &dir,
+                            &mut note,
+                            Processing {
+                                settings: &settings,
+                                speech,
+                                control: c,
+                                source: wav.is_empty().then_some(source),
+                                automatic: auto,
+                            },
+                        )
+                    },
+                )
+            }
+            "meeting_control" => {
+                let state = self.0.lock().unwrap();
+                ensure!(id == state.id, "Meeting changed.");
+                let c = &state.control;
+                match field("op") {
+                    "stop" if matches!(state.phase, "starting" | "recording" | "installing") => {
+                        c.stop.store(true, Ordering::Release)
+                    }
+                    "pause" if state.phase == "recording" => {
+                        c.paused.fetch_xor(true, Ordering::AcqRel);
+                    }
+                    "mute" if state.phase == "recording" => {
+                        c.muted.fetch_xor(true, Ordering::AcqRel);
+                    }
+                    _ => bail!("Meeting task changed."),
+                }
+                Ok(Value::Null)
+            }
+            "meeting_retry" | "meeting_summarize" => {
+                let dir = session(&root, id)?;
+                let retry = action == "meeting_retry";
+                self.start(
+                    if retry { "transcribing" } else { "summarizing" },
+                    id.to_owned(),
+                    move |manager, c| {
+                        let mut note = Meeting::load(&dir)?;
+                        if retry {
+                            manager.process(
+                                &dir,
+                                &mut note,
+                                Processing {
+                                    settings: &settings,
+                                    speech,
+                                    control: c,
+                                    source: None,
+                                    automatic: false,
+                                },
+                            )
+                        } else {
+                            ensure!(note.complete, "Finish transcription first.");
+                            summary::run(&settings, &dir, &mut note)
+                        }
+                    },
+                )
+            }
+            "meeting_rename" | "meeting_delete" | "meeting_remove_audio" => {
+                let mut state = self.0.lock().unwrap();
+                ensure!(state.phase.is_empty(), "Finish the active task first.");
+                let dir = session(&root, id)?;
+                let mut note = Meeting::load(&dir)?;
+                if action == "meeting_rename" {
+                    let key = payload["speaker"].as_i64().context("Choose a speaker.")? as i32;
+                    ensure!(
+                        key >= 0 && note.turns.iter().any(|t| t.speaker == key),
+                        "Unknown speaker."
+                    );
+                    let value = field("name").trim();
+                    ensure!(
+                        value.len() <= 128 && !value.contains(['\r', '\n']),
+                        "Choose a shorter name."
+                    );
+                    if value.is_empty() {
+                        note.names.remove(&key);
+                    } else {
+                        note.names.insert(key, value.into());
+                    }
+                    note.summary.clear();
+                    note.save(&dir)?;
+                } else {
+                    ensure!(
+                        action == "meeting_delete" || note.complete,
+                        "Finish transcription before removing audio."
+                    );
+                    for name in ["mic.pcm", "remote.pcm", "pending.json", "incoming.pcm"] {
+                        let path = dir.join(name);
+                        if path.exists() {
+                            fs::remove_file(path)?
+                        }
+                    }
+                    if action == "meeting_delete" {
+                        fs::remove_file(dir.join("meeting.json"))?;
+                        fs::remove_dir(dir)?;
+                    }
+                }
+                state.error.clear();
+                state.revision += 1;
+                Ok(Value::Null)
+            }
+            _ => bail!("Unknown meeting request."),
+        }
+    }
+}
+
+struct Processing<'a> {
+    settings: &'a Settings,
+    speech: engine::Service,
+    control: Arc<Control>,
+    source: Option<String>,
+    automatic: bool,
+}
+impl Manager {
+    fn process(&self, dir: &Path, note: &mut Meeting, job: Processing<'_>) -> Result<()> {
+        let Processing {
+            settings,
+            speech,
+            control,
+            source,
+            automatic,
+        } = job;
+        let mic = dir.join("mic.pcm");
+        let remote = dir.join("remote.pcm");
+        let capture = source.is_some();
+        if !capture {
+            ensure!(remote.is_file(), "This meeting's audio has been removed.");
+            let size = |p: &Path| {
+                p.metadata()
+                    .map(|m| m.len() as usize / 2)
+                    .unwrap_or_default()
+            };
+            control
+                .samples
+                .store(size(&remote).max(size(&mic)), Ordering::Release);
+            control.done.store(true, Ordering::Release);
+        }
+        let result = thread::scope(|scope| -> Result<()> {
+            let recording = source.map(|source| {
+                let c = control.clone();
+                scope.spawn(move || {
+                    // Signal end even on capture errors so outstanding speech can drain.
+                    let outcome =
+                        std::panic::catch_unwind(|| capture::record(dir, settings, &source, &c))
+                            .unwrap_or_else(|_| {
+                                Err(anyhow::anyhow!("Audio capture stopped unexpectedly."))
+                            });
+                    c.done.store(true, Ordering::Release);
+                    outcome
+                })
+            });
+            if capture {
+                while !control.started.load(Ordering::Acquire)
+                    && !control.done.load(Ordering::Acquire)
+                {
+                    thread::sleep(Duration::from_millis(20));
+                }
+                self.phase("recording");
+            }
+            let run = || -> Result<()> {
+                let speaker = models::find(&note.speaker_model)?;
+                let mut diarizer = models::Diarizer::open(&model_dir(settings), &speaker)?;
+                #[cfg(all(windows, not(test)))]
+                let worker = crate::Assets::find()?.worker;
+                #[cfg(all(windows, test))]
+                let worker = Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("engine/bin/wispr-broke-stt-worker.exe");
+                #[cfg(unix)]
+                let worker = std::env::current_exe()?.with_file_name("wispr-broke-stt-worker");
+                let mut prefs = settings.preferences.clone();
+                prefs.history_limit = 0;
+                prefs.long_audio_chunking = false;
+                let mut offset = 0;
+                let mut finalizing = false;
+                while !control.done.load(Ordering::Acquire)
+                    || offset < control.samples.load(Ordering::Acquire)
+                {
+                    let done = control.done.load(Ordering::Acquire);
+                    if done && !finalizing {
+                        self.phase("transcribing");
+                        finalizing = true
+                    }
+                    let available = control
+                        .samples
+                        .load(Ordering::Acquire)
+                        .saturating_sub(offset);
+                    if !done && available < capture::BLOCK {
+                        thread::sleep(Duration::from_millis(100));
+                        continue;
+                    }
+                    let len = available.min(capture::BLOCK);
+                    let mut batch = Vec::new();
+                    for (path, local) in [(&remote, false), (&mic, true)] {
+                        if local && !path.exists() {
+                            continue;
+                        }
+                        let bytes = capture::window(path, offset, len)?;
+                        let spans = diarizer.turns(&bytes, local)?;
+                        for (a, b, speaker, sample) in spans {
+                            let pcm = bytes[2 * a..2 * b]
+                                .as_chunks::<2>()
+                                .0
+                                .iter()
+                                .map(|s| i16::from_le_bytes([s[0], s[1]]) as f32 / 32768.)
+                                .collect::<Vec<_>>();
+                            let result = speech.run(
+                                worker.clone(),
+                                settings.speech_path(),
+                                [Ok(pcm)],
+                                prefs.clone(),
+                                |_| {},
+                            )?;
+                            let text = result.text.trim();
+                            if text.is_empty() {
+                                continue;
+                            }
+                            batch.push(Turn {
+                                start: (offset + a) * 1000 / RATE,
+                                end: (offset + b) * 1000 / RATE,
+                                speaker,
+                                sample,
+                                text: text.to_owned(),
+                            });
+                        }
+                    }
+                    if offset == 0 {
+                        note.summary.clear();
+                        note.names.retain(|k, _| *k == 0);
+                        note.turns.clear();
+                        note.complete = false;
+                    }
+                    batch.sort_by_key(|t| t.start);
+                    note.turns.extend(batch);
+                    offset += len;
+                    note.duration = offset * 1000 / RATE;
+                    note.save(dir)?;
+                    self.0.lock().unwrap().revision += 1;
+                }
+                let ids = diarizer.finish()?;
+                for turn in &mut note.turns {
+                    if let Some(key) = turn.sample.and_then(|i| ids.get(i)) {
+                        turn.speaker = *key
+                    }
+                }
+                Ok(())
+            };
+            // If inference fails, keep recording to disk. The user can retry from the saved audio.
+            let analysis = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("Meeting analysis interrupted.")));
+            if let Err(err) = &analysis {
+                self.0.lock().unwrap().error =
+                    format!("Live transcription stopped. Audio is saved separately. {err:#}");
+            }
+            if let Some(handle) = recording {
+                handle
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("Audio thread failed."))??;
+            }
+            analysis
+        });
+        speech.configure(15, true);
+        result?;
+        ensure!(
+            !note.turns.is_empty(),
+            "No speech detected. Check the audio sources."
+        );
+        note.complete = true;
+        note.save(dir)?;
+        if automatic {
+            self.phase("summarizing");
+            summary::run(settings, dir, note)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ids_cannot_escape_the_meetings_directory() {
+        for id in ["../2020123456", "", "127.0.0.1", "20260101120000"] {
+            assert!(session(Path::new("."), id).is_err());
+        }
+    }
+    #[test]
+    fn catalog_has_two_speaker_options_and_one_prompt_free_summary() {
+        let root = Path::new("missing");
+        let entries = models::list(root);
+        assert_eq!(entries.iter().filter(|x| x["kind"] == "speaker").count(), 2);
+        assert_eq!(entries.iter().filter(|x| x["kind"] == "summary").count(), 1);
+        assert!(models::find("lfm-transcript").unwrap().system.is_none());
+        assert!(models::find("../file").is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "Requires synthetic WAV, installed uv and verified meeting models in a disposable directory"]
+    fn local_meeting_pipeline() {
+        let mut settings = Settings::load().unwrap();
+        settings.root = PathBuf::from(std::env::var_os("WISPR_MEETING_TEST_ROOT").unwrap());
+        let models = model_dir(&settings);
+        for id in ["wespeaker", "campplus", "lfm-transcript"] {
+            models::install(&models, &models::find(id).unwrap(), &AtomicBool::new(false)).unwrap();
+        }
+        let service = engine::Service::start().unwrap();
+        let manager = Manager::default();
+        let wav = settings.root.join("fixture.wav");
+        for id in ["wespeaker", "campplus"] {
+            let run=manager.request(settings.clone(),service.clone(),"meeting_begin",json!({
+                "speaker":id,"summary":"lfm-transcript","title":"Design review","automatic":id=="wespeaker","wav":wav
+            })).unwrap();
+            while manager.busy() {
+                std::thread::sleep(Duration::from_millis(200))
+            }
+            let status = manager
+                .request(
+                    settings.clone(),
+                    service.clone(),
+                    "meeting_status",
+                    Value::Null,
+                )
+                .unwrap();
+            assert_eq!(status["error"], "", "{status}");
+            let note =
+                Meeting::load(&settings.root.join("meetings").join(run.as_str().unwrap())).unwrap();
+            assert!(note.complete && !note.turns.is_empty());
+            let mut speakers = note.turns.iter().map(|t| t.speaker).collect::<Vec<_>>();
+            speakers.dedup();
+            assert_eq!(
+                speakers,
+                [1, 2, 1, 2],
+                "speaker identities must survive block boundaries"
+            );
+            for t in note.turns {
+                println!("{} {} {}", t.start, t.speaker, t.text)
+            }
+            if id == "wespeaker" {
+                assert!(!note.summary.is_empty());
+                println!("Summary: {}", note.summary);
+            }
+        }
+    }
+}

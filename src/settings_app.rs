@@ -1,3 +1,5 @@
+#[path = "meetings/mod.rs"]
+mod meetings;
 use crate::{
     audio, engine, history, integration, models, preferences::Preferences, settings::Settings,
 };
@@ -21,6 +23,7 @@ use windows::{
 };
 
 struct Backend {
+    meetings: meetings::Manager,
     smoke: bool,
     ready: AtomicBool,
     settings: Mutex<Settings>,
@@ -93,6 +96,7 @@ pub fn run(smoke: bool, preserve_focus: bool) -> Result<()> {
         "The Settings check requires an embedded-assets build."
     );
     let backend = Arc::new(Backend {
+        meetings: Default::default(),
         smoke,
         ready: AtomicBool::new(false),
         settings: Mutex::new(Settings::load()?),
@@ -114,6 +118,15 @@ pub fn run(smoke: bool, preserve_focus: bool) -> Result<()> {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::clone(&backend))
+        .on_window_event(|window, event| {
+            if window.label() == "settings"
+                && let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && window.state::<Arc<Backend>>().meetings.busy()
+            {
+                api.prevent_close();
+                let _ = window.minimize();
+            }
+        })
         .setup(move |app| {
             #[cfg(windows)]
             if let Some(window) = app.get_webview_window("settings") {
@@ -271,6 +284,11 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
         .map_err(|_| anyhow::anyhow!("Settings are busy."))?
         .clone();
     match action {
+        op if op.starts_with("meeting_") => {
+            backend
+                .meetings
+                .request(settings, backend.speech.clone(), op, payload)
+        }
         "load" => Ok(snapshot(&settings)),
         "resources" => Ok(resources()),
         #[cfg(windows)]
@@ -736,6 +754,7 @@ mod tests {
             preferences: Preferences::default(),
         };
         let backend = Backend {
+            meetings: Default::default(),
             smoke: false,
             ready: AtomicBool::new(false),
             settings: Mutex::new(settings),

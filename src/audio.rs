@@ -387,6 +387,84 @@ fn record_packets(
     }
 }
 
+// Meeting capture does not mute other programs, play cues or end on silence.
+// Both endpoints are drained on the same COM thread and clocked by the recorder.
+pub struct MeetingInput {
+    capture: IAudioCaptureClient,
+    client: IAudioClient,
+    channels: usize,
+    channel: usize,
+    _com: Com,
+}
+impl MeetingInput {
+    pub fn open(mic: bool, id: &str, channel: usize) -> Result<Self> {
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
+        let com = Com;
+        let endpoint = device(mic, id)?;
+        let client = unsafe { endpoint.Activate::<IAudioClient>(CLSCTX_ALL, None)? };
+        let channels = mix_channels(&client)?;
+        ensure!(
+            channel <= channels as usize,
+            "Select an available microphone channel."
+        );
+        let format = WAVEFORMATEX {
+            wFormatTag: 1,
+            nChannels: channels,
+            nSamplesPerSec: RATE as u32,
+            nAvgBytesPerSec: (RATE * 2 * channels as usize) as u32,
+            nBlockAlign: 2 * channels,
+            wBitsPerSample: 16,
+            cbSize: 0,
+        };
+        let flags =
+            AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | if mic { 0 } else { AUDCLNT_STREAMFLAGS_LOOPBACK };
+        unsafe {
+            client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2_000_000, 0, &format, None)?;
+            let capture = client.GetService::<IAudioCaptureClient>()?;
+            client.Start()?;
+            Ok(Self {
+                client,
+                capture,
+                channels: channels as usize,
+                channel,
+                _com: com,
+            })
+        }
+    }
+    pub fn drain(&self, pcm: &mut Vec<i16>) -> Result<()> {
+        unsafe {
+            while self.capture.GetNextPacketSize()? != 0 {
+                let mut data = std::ptr::null_mut();
+                let (mut count, mut flags) = (0, 0);
+                self.capture
+                    .GetBuffer(&mut data, &mut count, &mut flags, None, None)?;
+                if data.is_null() || flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 {
+                    pcm.resize(pcm.len() + count as usize, 0);
+                } else {
+                    // Copy before returning the packet to WASAPI. Never retain a device pointer.
+                    for frame in slice::from_raw_parts(data, count as usize * 2 * self.channels)
+                        .chunks_exact(2 * self.channels)
+                    {
+                        let at = |i: usize| i16::from_le_bytes([frame[2 * i], frame[2 * i + 1]]);
+                        pcm.push(if self.channel > 0 {
+                            at(self.channel - 1)
+                        } else {
+                            ((0..self.channels).map(|i| i32::from(at(i))).sum::<i32>()
+                                / self.channels as i32) as i16
+                        });
+                    }
+                }
+                self.capture.ReleaseBuffer(count)?;
+            }
+        }
+        Ok(())
+    }
+}
+impl Drop for MeetingInput {
+    fn drop(&mut self) {
+        let _ = unsafe { self.client.Stop() };
+    }
+}
 #[cfg(test)]
 mod feedback_tests {
     use super::*;
