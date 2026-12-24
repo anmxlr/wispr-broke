@@ -275,7 +275,8 @@ time {
   cursor: pointer;
   font-weight: 550;
 }
-.meeting-match textarea {
+.meeting-match textarea,
+.meeting-import textarea {
   display: block;
   padding: 10px;
   width: 100%;
@@ -286,6 +287,42 @@ time {
   border: 1px solid var(--border);
   border-radius: 8px;
   margin: 12px 0;
+}
+.meeting-modes {
+  padding: 12px 18px;
+  gap: 6px;
+}
+.meeting-import {
+  padding: 16px 20px;
+}
+.meeting-import .meeting-actions {
+  justify-content: space-between;
+  font-weight: 550;
+}
+.meeting-import input[hidden] {
+  display: none;
+}
+.meeting-import textarea {
+  min-height: 150px;
+  height: clamp(150px, 25vh, 310px);
+  padding: 14px 16px;
+  line-height: 1.6;
+  font-size: 15px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.meeting-import p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.meeting-import [role="alert"] {
+  color: var(--text);
+}
+.meeting-original {
+  max-height: 52vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 .meeting-match summary,
 .meeting-match button {

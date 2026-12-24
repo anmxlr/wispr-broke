@@ -132,7 +132,7 @@ function NotchArtwork() {
 
 const pageDescriptions = {
   Meetings:
-    "Record separate audio tracks, review speakers and generate notes on this device.",
+    "Record a meeting or import a transcript to generate notes on this device.",
   Preferences: "Choose your languages, microphone and audio feedback.",
   Shortcuts: "Record a key combination for each action.",
   Appearance: "Choose a theme and preview your display settings.",

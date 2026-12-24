@@ -1360,6 +1360,214 @@ test("long device menus filter without changing the saved selection until confir
   await expect(filter).toHaveValue("");
 });
 
+test("import pasted or saved transcripts and generate notes without a speech model", async ({
+  page,
+}) => {
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "test-settings",
+      JSON.stringify({
+        llamaServer: "C:\\Engine\\llama-server.exe",
+        speechModel: "",
+      }),
+    ),
+  );
+  await page.reload();
+  await page.evaluate(() => {
+    const original = window.__WISPR_BROKE_TEST_API__!;
+    const id = "1797909900000";
+    const status = {
+      phase: "",
+      id: "",
+      revision: 0,
+      seconds: 0,
+      error: "",
+      models: [
+        {
+          id: "lfm-transcript",
+          kind: "summary",
+          name: "Liquid LFM2 2.6B Transcript Q6_K",
+          installed: true,
+        },
+      ],
+    };
+    let note = {
+      id,
+      title: "",
+      duration: 0,
+      complete: true,
+      audio: false,
+      names: {},
+      turns: [],
+      transcript: "",
+      summary: "",
+    };
+    window.__WISPR_BROKE_TEST_API__ = async (action, payload) => {
+      const data = payload as Record<string, string>;
+      if (action === "meeting_status") return structuredClone(status);
+      if (action === "meeting_list")
+        return note.title
+          ? [{ id, title: note.title, complete: true, imported: true }]
+          : [];
+      if (action === "meeting_import_transcript") {
+        if (data.summary !== "lfm-transcript" || data.speaker || data.wav)
+          throw Error("Unexpected model or audio");
+        note = {
+          ...note,
+          title: data.title,
+          transcript: data.transcript,
+          summary: "",
+        };
+        status.revision++;
+        return id;
+      }
+      if (action === "meeting_read") return structuredClone(note);
+      if (action === "meeting_summarize") {
+        if (data.id !== id) throw Error("Wrong transcript");
+        status.id = id;
+        status.phase = "summarizing";
+        status.revision++;
+        setTimeout(() => {
+          note.summary = "## Actions\n- Priya will send the slides.";
+          status.phase = "";
+          status.revision++;
+        }, 450);
+        return id;
+      }
+      if (action === "meeting_delete") {
+        note.title = "";
+        status.revision++;
+        return null;
+      }
+      return original(action, payload);
+    };
+  });
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Meetings").click();
+  await button("Import transcript").click();
+  const input = page.getByRole("textbox", { name: "Transcript", exact: true });
+  await expect(button("Start recording")).toHaveCount(0);
+  await expect(page.getByLabel("Speaker model")).toHaveCount(0);
+  await input.fill("  \n ");
+  await expect(button("Generate notes")).toBeDisabled();
+  const text =
+    "[00:04] Alex: Friday works.\n\n  Priya: I’ll send the slides on Thursday.";
+  await input.fill(text);
+  await page.getByLabel("Meeting title").fill("Launch review");
+  await page.screenshot({
+    path: "test-results/meeting-import.png",
+    animations: "disabled",
+  });
+  await button("Generate notes").click();
+  await expect(page.getByText("Writing notes")).toBeVisible();
+  await expect(
+    page.getByText("Priya will send the slides.", { exact: false }),
+  ).toBeVisible();
+  await expect(button("Speakers")).toHaveCount(0);
+  await expect(button("Remove audio")).toHaveCount(0);
+  await page.getByLabel("Check against transcript").fill("THURSDAY priya");
+  await expect(page.locator(".meeting-check article")).toContainText("Line 3");
+  await button("Transcript").click();
+  expect(await page.locator(".meeting-original").textContent()).toBe(text);
+  await button("All meetings").click();
+  await expect(page.locator(".meeting-item")).toContainText("Transcript");
+  await page.locator(".meeting-item").click();
+  await expect(button("Regenerate notes")).toBeVisible();
+  await button("Delete meeting").click();
+  await button("Confirm").click();
+  await page.setViewportSize({ width: 820, height: 600 });
+  await button("Import transcript").click();
+  const file = page.getByLabel("Transcript file");
+  await file.setInputFiles({
+    name: "oversized.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.alloc(512 * 1024 + 1),
+  });
+  await expect(page.getByRole("alert")).toContainText("512 KB");
+  await file.setInputFiles({
+    name: "Team review.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(text),
+  });
+  await expect(input).toHaveValue(text);
+  await expect(page.getByLabel("Meeting title")).toHaveValue("Team review");
+  await page.screenshot({
+    path: "test-results/meeting-import-small.png",
+    animations: "disabled",
+  });
+  expect(
+    await page
+      .locator(".meetings")
+      .evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await button("Generate notes").click();
+  await expect(
+    page.getByRole("heading", { name: "Team review" }),
+  ).toBeVisible();
+  await expect(button("Regenerate notes")).toBeVisible();
+});
+
+test("save a transcript for later without the summarizer", async ({ page }) => {
+  await page.evaluate(() => {
+    const original = window.__WISPR_BROKE_TEST_API__!;
+    let text = "";
+    window.__WISPR_BROKE_TEST_API__ = async (action, payload) => {
+      if (action === "meeting_status")
+        return {
+          id: "",
+          phase: "",
+          revision: 0,
+          models: [
+            {
+              id: "lfm-transcript",
+              kind: "summary",
+              name: "Liquid LFM2",
+              installed: false,
+              size: 2110829312,
+            },
+          ],
+        };
+      if (action === "meeting_list") return [];
+      if (action === "meeting_import_transcript") {
+        text = (payload as { transcript: string }).transcript;
+        return "1797909900000";
+      }
+      if (action === "meeting_read")
+        return {
+          id: "1797909900000",
+          title: "Saved",
+          transcript: text,
+          complete: true,
+          turns: [],
+          names: {},
+          summary: "",
+        };
+      if (action === "meeting_summarize") throw Error("No model installed");
+      return original(action, payload);
+    };
+  });
+  await page.getByRole("button", { name: "Meetings", exact: true }).click();
+  await page.getByRole("button", { name: "Import transcript" }).click();
+  await page
+    .getByRole("textbox", { name: "Transcript", exact: true })
+    .fill("Review the release on Friday.");
+  await expect(
+    page.getByText("Download the summarizer under Meetings", { exact: false }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Save transcript" }).click();
+  await expect(page.locator(".meeting-original")).toHaveText(
+    "Review the release on Friday.",
+  );
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Generate notes" }),
+  ).toBeDisabled();
+  await expect(
+    page.getByText("Transcript saved.", { exact: false }),
+  ).toBeVisible();
+});
+
 test("meeting models, floating transcript, recording controls and name review", async ({
   page,
 }) => {
