@@ -120,6 +120,8 @@
       <Show Dialog="SetupStart" Before="ResumeDlg" Condition="NOT Installed" />
       <Show Dialog="override ResumeDlg" Before="SetupManage" Condition="Installed AND (RESUME OR Preselected)" />
       <Show Dialog="SetupManage" Before="SetupProgress" Condition="Installed AND NOT (RESUME OR Preselected)" />
+      <!-- WiX also links its stock progress dialog through the maintenance UI. -->
+      <Show Dialog="override ProgressDlg" Before="SetupProgress" Condition="0" />
       <Show Dialog="SetupProgress" Before="ExecuteAction" />
       <Show Dialog="SetupDone" OnExit="success" />
     </InstallUISequence>
