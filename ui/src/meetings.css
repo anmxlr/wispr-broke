@@ -311,3 +311,19 @@ time {
 .meeting-notes > :last-child {
   margin-bottom: 0;
 }
+
+.meeting-turns .meeting-edit {
+  margin-left: auto;
+  min-height: 24px;
+  background: transparent;
+  padding: 4px 6px;
+  color: var(--muted);
+  border: 0;
+}
+.meeting-fix {
+  margin: 8px 0;
+  flex-wrap: wrap;
+}
+.meeting-fix small {
+  color: var(--muted);
+}

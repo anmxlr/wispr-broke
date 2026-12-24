@@ -226,6 +226,10 @@ impl Manager {
                     "Install a speaker model first."
                 );
                 ensure!(summary.kind == "summary", "Choose a meeting summarizer.");
+                ensure!(
+                    settings.speech_path().is_file(),
+                    "Install and select a transcriber in Models first."
+                );
                 let auto = payload["automatic"] == true;
                 ensure!(
                     !auto || summary.installed(&models),
@@ -334,12 +338,45 @@ impl Manager {
                     },
                 )
             }
-            "meeting_rename" | "meeting_delete" | "meeting_remove_audio" => {
+            "meeting_reassign" | "meeting_rename" | "meeting_delete" | "meeting_remove_audio" => {
                 let mut state = self.0.lock().unwrap();
                 ensure!(state.phase.is_empty(), "Finish the active task first.");
                 let dir = session(&root, id)?;
                 let mut note = Meeting::load(&dir)?;
-                if action == "meeting_rename" {
+                if action == "meeting_reassign" {
+                    ensure!(note.complete, "Finish transcription first.");
+                    let index = payload["index"]
+                        .as_u64()
+                        .context("Choose a transcript turn.")?
+                        as usize;
+                    let speaker = payload["speaker"]
+                        .as_i64()
+                        .and_then(|i| i32::try_from(i).ok())
+                        .context("Choose a speaker.")?;
+                    let next = note
+                        .turns
+                        .iter()
+                        .map(|t| t.speaker)
+                        .max()
+                        .unwrap_or_default()
+                        .max(0)
+                        .saturating_add(1);
+                    ensure!(
+                        speaker > 0
+                            && (speaker == next || note.turns.iter().any(|t| t.speaker == speaker)),
+                        "Unknown speaker."
+                    );
+                    let t = note
+                        .turns
+                        .get_mut(index)
+                        .context("Unknown transcript turn.")?;
+                    ensure!(t.speaker != 0, "Your microphone is a separate track.");
+                    t.speaker = speaker;
+                    note.names
+                        .retain(|&id, _| id == 0 || note.turns.iter().any(|t| t.speaker == id));
+                    note.summary.clear();
+                    note.save(&dir)?;
+                } else if action == "meeting_rename" {
                     let key = payload["speaker"].as_i64().context("Choose a speaker.")? as i32;
                     ensure!(
                         key >= 0 && note.turns.iter().any(|t| t.speaker == key),
@@ -570,6 +607,84 @@ impl Manager {
 mod tests {
     use super::*;
     #[test]
+    fn meeting_review_survives_reload_and_cannot_modify_active_recordings() {
+        let root = std::env::temp_dir().join(format!(
+            "wispr-test-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let settings = Settings {
+            root: root.clone(),
+            speech_model: root.join("speech.gguf"),
+            enhancer_model: PathBuf::new(),
+            llama_server: PathBuf::new(),
+            preferences: Default::default(),
+        };
+        let m = Manager::default();
+        let speech = engine::Service::start().unwrap();
+        let ask =
+            |action: &str, data: Value| m.request(settings.clone(), speech.clone(), action, data);
+        let id = "1797909900000";
+        let dir = root.join("meetings").join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("remote.pcm"), [1, 0, 2, 0]).unwrap();
+        fs::write(dir.join("mic.pcm"), [3, 0]).unwrap();
+        let turn = |speaker| Turn {
+            start: 0,
+            end: 5000,
+            speaker,
+            text: "Project update".into(),
+            sample: None,
+        };
+        let mut note = Meeting {
+            id: id.into(),
+            title: "Fixture".into(),
+            summary: "Previous names".into(),
+            turns: vec![turn(1), turn(0), turn(-2)],
+            ..Default::default()
+        };
+        note.save(&dir).unwrap();
+        let target = json!({"id":id});
+        assert!(ask("meeting_remove_audio", target.clone()).is_err());
+        assert_eq!(
+            ask("meeting_list", Value::Null).unwrap()[0]["complete"],
+            false
+        );
+        note.complete = true;
+        note.save(&dir).unwrap();
+        assert_eq!(
+            ask("meeting_clip", json!({"id":id,"index":0})).unwrap(),
+            json!([1, 2])
+        );
+        assert_eq!(
+            ask("meeting_clip", json!({"id":id,"index":1})).unwrap(),
+            json!([3])
+        );
+        let change = json!({"id":id,"speaker":1,"name":"Maya"});
+        m.phase("recording");
+        assert!(ask("meeting_rename", change.clone()).is_err());
+        assert!(ask("meeting_delete", target.clone()).is_err());
+        m.phase("");
+        ask("meeting_rename", change).unwrap();
+        assert!(ask("meeting_reassign", json!({"id":id,"index":1,"speaker":1})).is_err());
+        assert!(ask("meeting_reassign", json!({"id":id,"index":2,"speaker":0})).is_err());
+        ask("meeting_reassign", json!({"id":id,"index":2,"speaker":1})).unwrap();
+        ask("meeting_remove_audio", target.clone()).unwrap();
+        let detail = ask("meeting_read", target.clone()).unwrap();
+        assert_eq!(detail["names"]["1"], "Maya");
+        assert_eq!(detail["turns"][2]["speaker"], 1);
+        assert_eq!(detail["summary"], "");
+        assert_eq!(detail["audio"], false);
+        assert!(!dir.join("mic.pcm").exists());
+        ask("meeting_delete", target).unwrap();
+        assert!(!dir.exists());
+        fs::remove_dir(root.join("meetings")).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
+    #[test]
     fn ids_cannot_escape_the_meetings_directory() {
         for id in ["../2020123456", "", "127.0.0.1", "20260101120000"] {
             assert!(session(Path::new("."), id).is_err());
@@ -624,6 +739,18 @@ mod tests {
                 [1, 2, 1, 2],
                 "speaker identities must survive block boundaries"
             );
+            // Feed the same fixture into the microphone path without opening any device.
+            let remote = settings
+                .root
+                .join("meetings")
+                .join(run.as_str().unwrap())
+                .join("remote.pcm");
+            let pcm = capture::window(&remote, 0, RATE * 6).unwrap();
+            let mut local = models::Diarizer::open(&models, &models::find(id).unwrap()).unwrap();
+            let spans = local.turns(&pcm, true).unwrap();
+            assert!(!spans.is_empty() && spans.iter().all(|s| s.2 == 0 && s.3.is_none()));
+            assert!(local.turns(&vec![0; RATE * 2], false).unwrap().is_empty());
+            assert!(local.finish().unwrap().is_empty());
             for t in note.turns {
                 println!("{} {} {}", t.start, t.speaker, t.text)
             }

@@ -13,6 +13,7 @@ import {
   MicOff,
   PanelLeftOpen,
   Pause,
+  Pencil,
   Play,
   Square,
   Trash2,
@@ -112,7 +113,7 @@ function useSession(popup = false) {
         setStatus(data);
         if (
           (data.phase && data.phase !== "installing") ||
-          opening.current === data.id
+          (opening.current && opening.current === data.id)
         )
           select(data.id);
         opening.current = "";
@@ -122,7 +123,10 @@ function useSession(popup = false) {
             data.phase === "installing" ? 650 : 1000,
           );
       } catch (e) {
-        if (!disposed) setError(String(e));
+        if (!disposed) {
+          setError(String(e));
+          timer = window.setTimeout(poll, 2000);
+        }
       }
     }
     void poll();
@@ -241,8 +245,10 @@ function Controls({
 function Turns({
   note,
   live,
+  session,
   compact = false,
 }: {
+  session?: Session;
   note?: Meeting;
   live: boolean;
   compact?: boolean;
@@ -256,6 +262,12 @@ function Turns({
   }, [live, follow, n]);
   const [count, show] = useState(100);
   const list = note?.turns ?? [];
+  const [edit, setEdit] = useState(-1);
+  const ids =
+    edit === -1
+      ? []
+      : Array.from(new Set(list.map((t) => t.speaker).filter((id) => id > 0)));
+  const next = Math.max(0, ...ids) + 1;
   const visible = live ? list.slice(-count) : list.slice(0, count);
   return (
     <>
@@ -274,12 +286,59 @@ function Turns({
               : "No transcript yet."}
           </p>
         )}
-        {visible.map((t) => (
+        {visible.map((t, index) => (
           <article key={t.start + ":" + t.speaker}>
             <div>
               <strong>{speaker(note!, t.speaker)}</strong>
+              {session && note && !live && t.speaker !== 0 && (
+                <button
+                  className="meeting-edit"
+                  title="Correct speaker"
+                  aria-label={"Correct speaker at " + time(t.start)}
+                  onClick={() => setEdit(index === edit ? -1 : index)}
+                >
+                  <Pencil size={13} />
+                </button>
+              )}
               <time>{time(t.start)}</time>
             </div>
+            {session && note && index === edit && (
+              <div className="meeting-fix">
+                <Dropdown
+                  label="Assign this turn"
+                  value={String(t.speaker)}
+                  options={[
+                    ...(t.speaker < 0
+                      ? [
+                          {
+                            value: String(t.speaker),
+                            label: speaker(note, t.speaker),
+                          },
+                        ]
+                      : []),
+                    ...ids.map((id) => ({
+                      value: String(id),
+                      label: speaker(note, id),
+                    })),
+                    { value: String(next), label: "New speaker" },
+                  ]}
+                  disabled={session.sending}
+                  onChange={(value) => {
+                    if (Number(value) === t.speaker) return;
+                    void session
+                      .run("reassign", {
+                        id: note.id,
+                        index,
+                        speaker: Number(value),
+                      })
+                      .then((ok) => {
+                        if (ok) setEdit(-1);
+                      });
+                  }}
+                />
+                <small>Changing this turn clears the summary.</small>
+              </div>
+            )}
             <p>{t.text}</p>
           </article>
         ))}
@@ -625,7 +684,11 @@ function Detail({ session }: { session: Session }) {
         )}
       </div>
       {tab === "Transcript" ? (
-        <Turns note={note} live={busy && !note.complete} />
+        <Turns
+          note={note}
+          live={busy && !note.complete}
+          session={!busy && note.complete ? session : undefined}
+        />
       ) : tab === "Speakers" ? (
         <People note={note} session={session} />
       ) : (
@@ -916,9 +979,21 @@ export function Meetings({
             />
             <div className="meeting-hint">
               Uses your selected transcriber.{" "}
-              {model &&
-                !model.installed &&
-                "Install a speaker model first. Setup needs uv and downloads a private Python runtime plus 7 MB of segmentation weights. "}
+              {model && !model.installed && (
+                <>
+                  Install a speaker model first. Setup needs{" "}
+                  <button
+                    className="text-button"
+                    onClick={() =>
+                      void api("uv_setup").catch((e) => setError(String(e)))
+                    }
+                  >
+                    uv
+                  </button>{" "}
+                  and downloads an isolated Python runtime plus 7 MB of
+                  segmentation weights.{" "}
+                </>
+              )}
               {windows &&
                 !draft.llamaServer &&
                 "For summaries, install llama.cpp from Models / Cleanup. "}

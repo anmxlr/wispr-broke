@@ -1450,6 +1450,12 @@ test("meeting models, floating transcript, recording controls and name review", 
         status.revision++;
         return null;
       }
+      if (action === "meeting_reassign") {
+        note.turns[Number(d.index)].speaker = Number(d.speaker);
+        note.summary = "";
+        status.revision++;
+        return null;
+      }
       if (action === "meeting_summarize") {
         status.revision++;
         note.summary = "Review mockups with " + note.names[1];
@@ -1512,6 +1518,12 @@ test("meeting models, floating transcript, recording controls and name review", 
   await expect(page.getByText("Sam", { exact: true })).toBeVisible();
   await button("Generate notes").click();
   await expect(page.getByText("Review mockups with Sam")).toBeVisible();
+  await button("Transcript").click();
+  await button("Correct speaker at 00:01").click();
+  await page.getByRole("combobox", { name: "Assign this turn" }).click();
+  await page.getByRole("option", { name: "New speaker" }).click();
+  await expect(page.getByText("Speaker 2", { exact: true })).toBeVisible();
+  await expect(button("Generate notes")).toBeVisible();
   await button("Remove audio").click();
   await button("Confirm").click();
   await expect(button("Remove audio")).toHaveCount(0);
