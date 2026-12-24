@@ -1359,3 +1359,154 @@ test("long device menus filter without changing the saved selection until confir
   await mic.click();
   await expect(filter).toHaveValue("");
 });
+
+test("meeting models, floating transcript, recording controls and name review", async ({
+  page,
+}) => {
+  await page.evaluate(() => {
+    const original = window.__WISPR_BROKE_TEST_API__!;
+    const id = "1797909900000";
+    const models = [
+      {
+        id: "wespeaker",
+        kind: "speaker",
+        name: "WeSpeaker ResNet34 LM",
+        installed: false,
+        size: 26530589,
+      },
+      {
+        id: "campplus",
+        kind: "speaker",
+        name: "3D-Speaker CAM++",
+        installed: true,
+        size: 29596979,
+      },
+      {
+        id: "lfm-transcript",
+        kind: "summary",
+        name: "Liquid LFM2 2.6B Transcript Q6_K",
+        installed: true,
+        size: 2110829312,
+      },
+    ];
+    const status = {
+      phase: "",
+      id: "",
+      revision: 0,
+      seconds: 0,
+      paused: false,
+      muted: false,
+      error: "",
+      models,
+    };
+    const note = {
+      id,
+      title: "",
+      duration: 16000,
+      complete: false,
+      names: {} as Record<number, string>,
+      audio: true,
+      summary: "",
+      turns: [
+        {
+          start: 1000,
+          end: 4100,
+          text: "Please review the mockups.",
+          speaker: 1,
+        },
+      ],
+    };
+    window.__WISPR_BROKE_TEST_API__ = async (action, data) => {
+      const d = data as Record<string, string>;
+      if (action === "meeting_status") return structuredClone(status);
+      if (action === "meeting_list") return note.title ? [note] : [];
+      if (action === "meeting_begin") {
+        if (d.speaker !== "campplus" || d.summary !== "lfm-transcript")
+          throw Error("Wrong model");
+        note.title = d.title;
+        status.phase = "recording";
+        status.id = id;
+        status.revision++;
+        return id;
+      }
+      if (action === "meeting_popup") {
+        localStorage.setItem("popup", status.id);
+        return null;
+      }
+      if (action === "meeting_control") {
+        if (d.id !== id) throw Error("Wrong meeting");
+        if (d.op === "mute") status.muted = !status.muted;
+        if (d.op === "pause") status.paused = !status.paused;
+        if (d.op === "stop") {
+          status.phase = "";
+          note.complete = true;
+          status.revision++;
+        }
+        return null;
+      }
+      if (action === "meeting_read") return structuredClone(note);
+      if (action === "meeting_rename") {
+        note.names[Number(d.speaker)] = d.name;
+        status.revision++;
+        return null;
+      }
+      if (action === "meeting_summarize") {
+        status.revision++;
+        note.summary = "Review mockups with " + note.names[1];
+        return null;
+      }
+      if (action === "meeting_remove_audio") {
+        status.revision++;
+        note.audio = false;
+        return null;
+      }
+      return original(action, data);
+    };
+  });
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Meetings").click();
+  await expect(button("Start recording")).toBeDisabled();
+  await page.getByRole("combobox", { name: "Speaker model" }).click();
+  await page.getByRole("option", { name: "3D-Speaker CAM++" }).click();
+  await page.getByRole("combobox", { name: "Summary model" }).click();
+  await expect(page.getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Meeting title").fill("Product design");
+  await page.getByRole("switch", { name: "Floating transcript" }).click();
+  await page.screenshot({
+    path: "test-results/meetings.png",
+    animations: "disabled",
+  });
+  await page.setViewportSize({ width: 820, height: 600 });
+  await expect
+    .poll(() =>
+      page
+        .locator(".meetings")
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    )
+    .toBeLessThanOrEqual(1);
+  await button("Start recording").click();
+  await expect(page.getByText("Please review the mockups.")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("popup"))).toBe(
+    "1797909900000",
+  );
+  await button("Mute microphone").click();
+  await expect(button("Unmute microphone")).toBeVisible();
+  await button("Pause").click();
+  await button("Resume").click();
+  await button("Stop").click();
+  await expect(button("All meetings")).toBeVisible();
+  await button("Speakers").click();
+  await page.getByLabel("Name for speaker 1").fill("Sam");
+  await button("Apply").click();
+  await button("Transcript").click();
+  await expect(page.getByText("Sam", { exact: true })).toBeVisible();
+  await button("Generate notes").click();
+  await expect(page.getByText("Review mockups with Sam")).toBeVisible();
+  await button("Remove audio").click();
+  await button("Confirm").click();
+  await expect(button("Remove audio")).toHaveCount(0);
+  await button("All meetings").click();
+  await expect(page.getByText("Product design")).toBeVisible();
+});

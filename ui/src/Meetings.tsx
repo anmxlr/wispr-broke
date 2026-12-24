@@ -1,0 +1,871 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AudioLines,
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  Copy,
+  Download,
+  FileAudio,
+  LoaderCircle,
+  Mic,
+  MicOff,
+  PanelLeftOpen,
+  Pause,
+  Play,
+  Square,
+  Trash2,
+  UsersRound,
+  X,
+} from "lucide-react";
+import {
+  api,
+  chooseFile,
+  fileName,
+  sizeLabel,
+  type Snapshot,
+  type Devices,
+} from "./api";
+import { Dropdown, Row, Section, Toggle } from "./components";
+import "./meetings.css";
+
+type Model = {
+  id: string;
+  name: string;
+  size: number;
+  bytes: number;
+  installed: boolean;
+  kind: "speaker" | "summary";
+};
+type Status = {
+  id: string;
+  phase: string;
+  seconds: number;
+  paused: boolean;
+  muted: boolean;
+  revision: number;
+  error: string;
+  models: Model[];
+};
+type Item = { id: string; title: string; duration: number; complete: boolean };
+type Turn = { start: number; end: number; text: string; speaker: number };
+type Meeting = Item & {
+  names: Record<number, string>;
+  summary: string;
+  turns: Turn[];
+  summaryModel: string;
+  speakerModel: string;
+  audio: boolean;
+};
+const phaseNames: Record<string, string> = {
+  recording: "Recording",
+  starting: "Connecting audio",
+  importing: "Reading WAV",
+  transcribing: "Finishing transcript",
+  summarizing: "Writing notes",
+  installing: "Installing",
+};
+function time(ms: number) {
+  const s = Math.floor(ms / 1000);
+  return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60]
+    .slice(s >= 3600 ? 0 : 1)
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+}
+function speaker(note: Meeting, id: number) {
+  return (
+    note.names[id] ||
+    (id === 0
+      ? "You"
+      : id === -1
+        ? "Overlapping voices"
+        : id === -2
+          ? "Uncertain"
+          : "Speaker " + id)
+  );
+}
+function transcript(note: Meeting) {
+  return note.turns
+    .map(
+      (t) =>
+        "[" + time(t.start) + "] " + speaker(note, t.speaker) + "\n" + t.text,
+    )
+    .join("\n\n");
+}
+function useSession(popup = false) {
+  const opening = useRef("");
+  const [status, setStatus] = useState<Status>();
+  const [error, setError] = useState("");
+  const [selected, select] = useState("");
+  const [note, setNote] = useState<Meeting>();
+  const [tick, refresh] = useState(0);
+  const [sending, send] = useState(false);
+  const update = useCallback(() => refresh((n) => n + 1), []);
+  useEffect(() => {
+    let disposed = false;
+    let timer: number | undefined;
+    async function poll() {
+      try {
+        const data = await api<Status>("meeting_status");
+        if (disposed || !data) return;
+        setStatus(data);
+        if (
+          (data.phase && data.phase !== "installing") ||
+          opening.current === data.id
+        )
+          select(data.id);
+        opening.current = "";
+        if (data.phase || popup)
+          timer = window.setTimeout(
+            poll,
+            data.phase === "installing" ? 650 : 1000,
+          );
+      } catch (e) {
+        if (!disposed) setError(String(e));
+      }
+    }
+    void poll();
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [tick, popup]);
+  useEffect(() => {
+    let disposed = false;
+    if (!selected) {
+      setNote(undefined);
+      return;
+    }
+    if (status?.phase === "starting" || status?.phase === "importing") return;
+    void api<Meeting>("meeting_read", { id: selected })
+      .then((n) => {
+        if (!disposed) setNote(n);
+      })
+      .catch((e) => {
+        if (!disposed) setError(String(e));
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [selected, status?.revision, status?.phase]);
+  const run = useCallback(
+    async (action: string, payload: object = {}) => {
+      send(true);
+      setError("");
+      try {
+        const result = await api<string>("meeting_" + action, payload);
+        if (action === "begin" && typeof result === "string")
+          opening.current = result;
+        update();
+        return result ?? true;
+      } catch (e) {
+        setError(String(e));
+        return false;
+      } finally {
+        send(false);
+      }
+    },
+    [update],
+  );
+  return {
+    status,
+    run,
+    selected,
+    select,
+    note: note?.id === selected ? note : undefined,
+    error,
+    setError,
+    sending,
+  };
+}
+type Session = ReturnType<typeof useSession>;
+
+function Controls({
+  session,
+  compact = false,
+}: {
+  session: Session;
+  compact?: boolean;
+}) {
+  const { status: s, run, sending } = session;
+  if (!s?.phase || s.phase === "installing") return null;
+  const control = (op: string) => void run("control", { op, id: s.id });
+  return (
+    <div className="meeting-record">
+      <div className="meeting-state" role="status">
+        {s.phase === "recording" ? (
+          <AudioLines size={17} />
+        ) : (
+          <LoaderCircle size={15} className="spinning" />
+        )}
+        <strong>
+          {s.paused && s.phase === "recording" ? "Paused" : phaseNames[s.phase]}
+        </strong>{" "}
+        {time(s.seconds * 1000)}
+      </div>
+      {s.phase === "recording" && (
+        <div className="meeting-actions">
+          <button
+            disabled={sending}
+            aria-label={s.muted ? "Unmute microphone" : "Mute microphone"}
+            title={s.muted ? "Unmute microphone" : "Mute microphone"}
+            onClick={() => control("mute")}
+          >
+            {s.muted ? <MicOff size={16} /> : <Mic size={16} />}
+          </button>
+          <button disabled={sending} onClick={() => control("pause")}>
+            {s.paused ? <Play size={15} /> : <Pause size={15} />}
+            {s.paused ? "Resume" : "Pause"}
+          </button>
+          <button
+            disabled={sending}
+            className="m-primary"
+            onClick={() => control("stop")}
+          >
+            <Square size={12} fill="currentColor" />
+            Stop
+          </button>
+          {!compact && (
+            <button onClick={() => void run("popup")}>
+              <PanelLeftOpen size={16} />
+              Pop out
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Turns({
+  note,
+  live,
+  compact = false,
+}: {
+  note?: Meeting;
+  live: boolean;
+  compact?: boolean;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [follow, setFollow] = useState(true);
+  const n = note?.turns.length ?? 0;
+  useEffect(() => {
+    if (live && follow && box.current)
+      box.current.scrollTop = box.current.scrollHeight;
+  }, [live, follow, n]);
+  const [count, show] = useState(100);
+  const list = note?.turns ?? [];
+  const visible = live ? list.slice(-count) : list.slice(0, count);
+  return (
+    <>
+      <div
+        className="meeting-turns"
+        ref={box}
+        onScroll={(e) => {
+          const b = e.currentTarget;
+          setFollow(b.scrollHeight - b.clientHeight - b.scrollTop < 48);
+        }}
+      >
+        {!n && (
+          <p className="meeting-empty">
+            {live
+              ? "Speaker labels and text will appear as speech is processed."
+              : "No transcript yet."}
+          </p>
+        )}
+        {visible.map((t) => (
+          <article key={t.start + ":" + t.speaker}>
+            <div>
+              <strong>{speaker(note!, t.speaker)}</strong>
+              <time>{time(t.start)}</time>
+            </div>
+            <p>{t.text}</p>
+          </article>
+        ))}
+        {!live && n > count && (
+          <button onClick={() => show(count + 100)}>Show more</button>
+        )}
+      </div>
+      {live && !follow && !compact && (
+        <button onClick={() => setFollow(true)}>Jump to live</button>
+      )}
+    </>
+  );
+}
+
+export function MeetingPopup() {
+  const session = useSession(true);
+  const id = session.status?.id;
+  useEffect(() => {
+    if (session.status && !session.status.phase)
+      void api("meeting_popup_close");
+  }, [session.status]);
+  return (
+    <div className="meeting-popup">
+      <Controls session={session} compact />
+      <Turns note={session.note} live compact />
+      {session.error || session.status?.error ? (
+        <p role="alert">{session.error || session.status?.error}</p>
+      ) : null}
+      {id && (
+        <button onClick={() => void api("meeting_popup_close")}>
+          Hide transcript
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ModelPicker({
+  session,
+  kind,
+  current,
+  select,
+}: {
+  session: Session;
+  kind: Model["kind"];
+  current: string;
+  select: (v: string) => void;
+}) {
+  const { status: s, run, sending } = session;
+  const list = s?.models.filter((m) => m.kind === kind) ?? [];
+  const model = list.find((m) => m.id === current);
+  if (!s || !model) return null;
+  const installing = s.phase === "installing" && s.id === current;
+  return (
+    <div className="meeting-model">
+      <div>
+        <b>{kind === "speaker" ? "Speaker diarization" : "Summarizer"}</b>
+        <p>
+          {kind === "speaker"
+            ? "Pyannote segmentation + voice embeddings"
+            : "English meeting notes without a system prompt"}
+        </p>
+      </div>
+      <Dropdown
+        label={kind === "speaker" ? "Speaker model" : "Summary model"}
+        disabled={!!s.phase}
+        value={current}
+        options={list.map((m) => ({ value: m.id, label: m.name }))}
+        onChange={select}
+      />
+      <div className="m-install">
+        {model.installed ? (
+          <span>
+            <Check size={15} />
+            Installed
+          </span>
+        ) : installing ? (
+          <button
+            onClick={() => void run("control", { id: current, op: "stop" })}
+          >
+            <LoaderCircle className="spinning" size={14} />
+            {model.bytes
+              ? Math.floor((100 * model.bytes) / model.size) + "%"
+              : "Setup"}{" "}
+            <X size={14} />
+          </button>
+        ) : (
+          <button
+            disabled={!!s.phase || sending}
+            aria-label={"Download " + model.name}
+            onClick={() => void run("install", { id: current })}
+          >
+            <Download size={15} />
+            {sizeLabel(model.size)}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SpeakerEditor({
+  note,
+  session,
+  id,
+}: {
+  note: Meeting;
+  session: Session;
+  id: number;
+}) {
+  const [name, setName] = useState(note.names[id] ?? "");
+  const t = note.turns.find((x) => x.speaker === id);
+  const play = async () => {
+    if (!t) return;
+    const ctx = new AudioContext();
+    try {
+      const samples = await api<number[]>("meeting_clip", {
+        id: note.id,
+        index: note.turns.indexOf(t),
+      });
+      const buf = ctx.createBuffer(1, samples.length, 16000);
+      buf.getChannelData(0).set(samples.map((n) => n / 32768));
+      const source = ctx.createBufferSource();
+      source.buffer = buf;
+      source.connect(ctx.destination);
+      source.onended = () => void ctx.close();
+      source.start();
+    } catch (e) {
+      void ctx.close();
+      session.setError(String(e));
+    }
+  };
+  return (
+    <form
+      className="meeting-person"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void session.run("rename", {
+          id: note.id,
+          speaker: id,
+          name: name.trim(),
+        });
+      }}
+    >
+      <strong>{id === 0 ? "You" : "Speaker " + id}</strong>
+      {note.audio && (
+        <button
+          type="button"
+          onClick={() => void play()}
+          title="Play voice sample"
+        >
+          <Play size={13} />
+        </button>
+      )}
+      <input
+        placeholder="Display name"
+        aria-label={"Name for speaker " + id}
+        value={name}
+        maxLength={48}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <button
+        disabled={session.sending || name.trim() === (note.names[id] ?? "")}
+      >
+        Apply
+      </button>
+    </form>
+  );
+}
+
+function Detail({ session }: { session: Session }) {
+  const { note, status: s, select, run, sending } = session;
+  const [tab, setTab] = useState<"Transcript" | "Summary" | "Speakers">(
+    "Transcript",
+  );
+  const [confirm, ask] = useState("");
+  const [copied, copy] = useState(false);
+  useEffect(() => {
+    if (note?.summary) setTab("Summary");
+  }, [note?.summary]);
+  if (!note || !s)
+    return s && !s.phase ? (
+      <button onClick={() => select("")}>All meetings</button>
+    ) : (
+      <p>Opening meeting...</p>
+    );
+  const busy = !!s.phase;
+  const hasText = tab === "Summary" ? !!note.summary : !!note.turns.length;
+  async function copyText() {
+    try {
+      await navigator.clipboard.writeText(
+        tab === "Summary" ? note!.summary : transcript(note!),
+      );
+      copy(true);
+      window.setTimeout(() => copy(false), 1800);
+    } catch {
+      session.setError("Select the text to copy it manually.");
+    }
+  }
+  return (
+    <div className="meeting-detail">
+      {!busy && (
+        <button className="text-button" onClick={() => select("")}>
+          <ArrowLeft size={14} /> All meetings
+        </button>
+      )}
+      <h2>{note.title}</h2>
+      <p>
+        {new Date(Number(note.id)).toLocaleString()} / {time(note.duration)} /{" "}
+        {note.turns.length} turns
+      </p>
+      <div className="meeting-tabs">
+        {(["Transcript", "Summary", "Speakers"] as const).map((name) => (
+          <button
+            key={name}
+            aria-pressed={name === tab}
+            onClick={() => setTab(name)}
+          >
+            {name}
+          </button>
+        ))}
+        {tab !== "Speakers" && hasText && (
+          <button className="text-button" onClick={() => void copyText()}>
+            <Copy size={13} />
+            {copied ? "Copied" : "Copy"}
+          </button>
+        )}
+      </div>
+      {tab === "Transcript" ? (
+        <Turns note={note} live={busy && !note.complete} />
+      ) : tab === "Speakers" ? (
+        <div className="panel meeting-people">
+          <p>
+            {busy
+              ? "Review names after transcription finishes."
+              : "Rename a voice across this meeting. Changing a name clears the old summary so you can regenerate it."}
+          </p>
+          <fieldset disabled={busy}>
+            {Array.from(new Set(note.turns.map((t) => t.speaker)))
+              .filter((i) => i >= 0)
+              .map((id) => (
+                <SpeakerEditor key={id} id={id} note={note} session={session} />
+              ))}
+          </fieldset>
+        </div>
+      ) : (
+        <div className="panel meeting-notes">
+          {note.summary ||
+            "Generate notes after transcription. Check speaker names first for better attribution."}
+        </div>
+      )}
+      {!busy && (
+        <div className="meeting-actions">
+          {note.complete ? (
+            <button
+              className="m-primary"
+              disabled={sending}
+              onClick={() => void run("summarize", { id: note.id })}
+            >
+              {note.summary ? "Regenerate notes" : "Generate notes"}
+            </button>
+          ) : (
+            note.audio && (
+              <button onClick={() => void run("retry", { id: note.id })}>
+                Retry transcription
+              </button>
+            )
+          )}
+          {note.audio && note.complete && (
+            <button onClick={() => ask("remove_audio")}>Remove audio</button>
+          )}
+          <button onClick={() => ask("delete")}>
+            <Trash2 size={14} />
+            Delete meeting
+          </button>
+        </div>
+      )}
+      {confirm && (
+        <div className="meeting-actions" role="alert">
+          {confirm === "delete"
+            ? "Permanently delete the recording, transcript and notes?"
+            : "Permanently remove audio? Text and notes will stay."}
+          <button onClick={() => ask("")}>Cancel</button>
+          <button
+            onClick={async () => {
+              if (await run(confirm, { id: note.id })) {
+                if (confirm === "delete") select("");
+                ask("");
+              }
+            }}
+          >
+            Confirm
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function useSaved(key: string, fallback: string) {
+  const [v, set] = useState(
+    () => localStorage.getItem("meet." + key) ?? fallback,
+  );
+  return [
+    v,
+    (value: string) => {
+      set(value);
+      localStorage.setItem("meet." + key, value);
+    },
+  ] as const;
+}
+export function Meetings({
+  draft,
+  devices,
+  goModels,
+  active,
+}: {
+  draft: Snapshot;
+  devices: Devices;
+  goModels: () => void;
+  active: (value: boolean) => void;
+}) {
+  const session = useSession();
+  const {
+    status: s,
+    run,
+    error,
+    sending,
+    selected,
+    select,
+    setError,
+  } = session;
+  const [title, setTitle] = useState("");
+  const [name, setName] = useSaved("name", "");
+  const [source, setSource] = useSaved("source", "");
+  const [popup, setPopup] = useSaved("popup", "off");
+  const [speakerModel, setSpeaker] = useSaved("speaker", "wespeaker");
+  const [summary, setSummary] = useSaved("summary", "lfm-transcript");
+  const [auto, setAuto] = useSaved("auto", "on");
+  const [items, setItems] = useState<Item[]>([]);
+  const [query, search] = useState("");
+  const windows = !draft.platform || draft.platform === "windows";
+  const inputs = windows ? devices.outputs : devices.inputs;
+  const canRecord = windows
+    ? !source || inputs.some((d) => d.id === source)
+    : !!source &&
+      inputs.some(
+        (d) =>
+          d.id === source &&
+          !d.isDefault &&
+          d.id !== draft.preferences.microphone,
+      );
+  const model = s?.models.find((m) => m.id === speakerModel);
+  const ready =
+    s?.models.some((m) => m.id === summary && m.installed) &&
+    (!windows || !!draft.llamaServer);
+  const busy = !!s?.phase;
+  const recording = busy && s.phase !== "installing";
+  useEffect(() => {
+    if (s) active(!!s.phase && s.phase !== "installing");
+  }, [s?.phase, active]);
+  useEffect(() => {
+    if (busy || selected) return;
+    let done = false;
+    void api<Item[]>("meeting_list")
+      .then((v) => {
+        if (!done) setItems(v ?? []);
+      })
+      .catch((e) => setError(String(e)));
+    return () => {
+      done = true;
+    };
+  }, [busy, selected, s?.revision]);
+  async function begin(file: boolean) {
+    try {
+      const wav = file ? await chooseFile("wav") : "";
+      if (file && !wav) return;
+      const id = await run("begin", {
+        title:
+          title.trim() ||
+          (wav ? fileName(wav) : "Meeting " + new Date().toLocaleDateString()),
+        name,
+        source,
+        wav,
+        speaker: speakerModel,
+        summary,
+        automatic: !!ready && auto === "on",
+      });
+      if (typeof id === "string") {
+        setTitle("");
+        if (!file && popup === "on") await run("popup");
+      }
+    } catch (e) {
+      setError(String(e));
+    }
+  }
+  return (
+    <div className="meetings">
+      {(error || s?.error) && (
+        <p className="meeting-warning" role="alert">
+          {error || s?.error}
+        </p>
+      )}
+      {recording && <Controls session={session} />}
+      {selected ? (
+        <Detail session={session} key={selected} />
+      ) : (
+        <>
+          <section className="meeting-start panel">
+            <div className="meeting-title">
+              <AudioLines size={26} />
+              <input
+                aria-label="Meeting title"
+                placeholder="Untitled meeting"
+                value={title}
+                maxLength={100}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </div>
+            <Row
+              label="Your microphone"
+              detail={
+                devices.inputs.find(
+                  (d) => d.id === draft.preferences.microphone,
+                )?.name || "Default input from Preferences"
+              }
+            >
+              <input
+                value={name}
+                placeholder="Your name"
+                maxLength={48}
+                aria-label="Your name"
+                onChange={(e) => setName(e.target.value)}
+              />
+            </Row>
+            <Row
+              label="Meeting audio"
+              detail={
+                windows
+                  ? "All sounds on this output will be captured."
+                  : "Choose a separate monitor or virtual input."
+              }
+            >
+              <Dropdown
+                label="Meeting audio"
+                value={source || "default"}
+                onChange={(v) => setSource(v === "default" ? "" : v)}
+                options={[
+                  {
+                    value: "default",
+                    label: windows
+                      ? "Default system audio"
+                      : "Choose monitor input",
+                  },
+                  ...inputs
+                    .filter(
+                      (d) =>
+                        windows ||
+                        (!d.isDefault && d.id !== draft.preferences.microphone),
+                    )
+                    .map((d) => ({ value: d.id, label: d.name })),
+                ]}
+              />
+            </Row>
+            <Row
+              label="Floating transcript"
+              detail="Display speaker turns in a small always-on-top window."
+            >
+              <Toggle
+                label="Floating transcript"
+                checked={popup === "on"}
+                onChange={(v) => setPopup(v ? "on" : "off")}
+              />
+            </Row>
+            <Row
+              label="Automatic summary"
+              detail={
+                ready
+                  ? "Generate notes locally after transcription."
+                  : "Set up the summarizer below or generate notes later."
+              }
+            >
+              <Toggle
+                label="Automatic summary"
+                disabled={!ready}
+                checked={!!ready && auto === "on"}
+                onChange={(v) => setAuto(v ? "on" : "off")}
+              />
+            </Row>
+            <div className="meeting-launch">
+              <p>
+                Get everyone's permission first. Your mic records even if muted
+                in the call. Use headphones to avoid echo.
+              </p>
+              <div className="meeting-actions">
+                <button
+                  disabled={busy || sending || !model?.installed}
+                  onClick={() => void begin(true)}
+                >
+                  <FileAudio size={15} />
+                  Import WAV
+                </button>
+                <button
+                  className="m-primary"
+                  disabled={busy || sending || !model?.installed || !canRecord}
+                  onClick={() => void begin(false)}
+                >
+                  <Mic size={15} />
+                  Start recording
+                </button>
+              </div>
+            </div>
+          </section>
+          <Section
+            title="Meeting models"
+            icon={AudioLines}
+            action={
+              <button className="text-button" onClick={goModels}>
+                Speech and engines <ChevronRight size={14} />
+              </button>
+            }
+          >
+            <ModelPicker
+              kind="speaker"
+              current={speakerModel}
+              select={setSpeaker}
+              session={session}
+            />
+            <ModelPicker
+              kind="summary"
+              current={summary}
+              select={setSummary}
+              session={session}
+            />
+            <div className="meeting-hint">
+              Uses your selected transcriber.{" "}
+              {model &&
+                !model.installed &&
+                "Install a speaker model first. Setup needs uv and downloads a private Python runtime plus 7 MB of segmentation weights. "}
+              {windows &&
+                !draft.llamaServer &&
+                "For summaries, install llama.cpp from Models / Cleanup. "}
+              Audio, transcripts and notes stay on this device until you remove
+              them.
+            </div>
+          </Section>
+          <Section
+            title="Saved meetings"
+            icon={UsersRound}
+            action={
+              items.length > 0 ? (
+                <input
+                  type="search"
+                  aria-label="Find meeting"
+                  value={query}
+                  placeholder="Search by title"
+                  onChange={(e) => search(e.target.value)}
+                />
+              ) : null
+            }
+          >
+            {!items.length && (
+              <p className="meeting-empty">
+                Your recordings and imported meetings will appear here.
+              </p>
+            )}
+            {items
+              .filter((item) =>
+                item.title.toLowerCase().includes(query.toLowerCase()),
+              )
+              .map((item) => (
+                <button
+                  className="meeting-item"
+                  key={item.id}
+                  onClick={() => select(item.id)}
+                >
+                  <span>{item.title}</span>
+                  <time>
+                    {new Date(Number(item.id)).toLocaleDateString()} /{" "}
+                    {item.complete ? time(item.duration) : "Incomplete"}
+                  </time>
+                  <ChevronRight size={15} />
+                </button>
+              ))}
+          </Section>
+        </>
+      )}
+    </div>
+  );
+}

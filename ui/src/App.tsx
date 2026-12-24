@@ -1,3 +1,5 @@
+import { Meetings } from "./Meetings";
+import { UsersRound } from "lucide-react";
 import {
   LanguagePicker,
   languageName,
@@ -129,6 +131,8 @@ function NotchArtwork() {
 }
 
 const pageDescriptions = {
+  Meetings:
+    "Record separate audio tracks, review speakers and generate notes on this device.",
   Preferences: "Choose your languages, microphone and audio feedback.",
   Shortcuts: "Record a key combination for each action.",
   Appearance: "Choose a theme and preview your display settings.",
@@ -167,6 +171,11 @@ const navigation = [
   [
     "Dictation",
     [
+      [
+        "Meetings",
+        UsersRound,
+        "transcript recording notes summarize summarizer speakers diarization meeting audio",
+      ],
       [
         "Models",
         Cpu,
@@ -376,6 +385,7 @@ export default function App() {
   const updates = useUpdates(() => autosave.current!.flush());
   const [installing, setInstalling] = useState<"cpu" | "gpu" | null>(null);
   const [modelTab, setModelTab] = useState<ModelKind>("speech");
+  const [meeting, setMeeting] = useState(false);
   const [page, setPage] = useState<Page>("Preferences");
   const [devices, setDevices] = useState<Devices>({ inputs: [], outputs: [] });
   const [notice, setNotice] = useState("");
@@ -595,6 +605,19 @@ export default function App() {
   );
   let content: ReactNode;
   switch (page) {
+    case "Meetings":
+      content = (
+        <Meetings
+          draft={draft}
+          devices={devices}
+          active={setMeeting}
+          goModels={() => {
+            setModelTab("cleanup");
+            changePage("Models");
+          }}
+        />
+      );
+      break;
     case "Preferences": {
       const microphone =
         devices.inputs.find((device) => device.id === p.microphone) ||
@@ -1266,6 +1289,15 @@ export default function App() {
               {fileName(draft.speechModel).replace(/\.(gguf|hindi)$/i, "")}
             </span>
           </button>
+          {meeting && page !== "Meetings" && (
+            <button
+              className="text-button"
+              onClick={() => changePage("Meetings")}
+            >
+              <AudioLines size={15} />
+              Return to meeting
+            </button>
+          )}
           <span className="version">v{draft.version}</span>
           <div
             className={`footer-message ${error || saveStatus.error ? "error" : ""}`}

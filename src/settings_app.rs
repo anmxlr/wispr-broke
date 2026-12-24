@@ -165,6 +165,39 @@ async fn settings_request(
     state: tauri::State<'_, Arc<Backend>>,
 ) -> std::result::Result<Value, String> {
     let backend = Arc::clone(state.inner());
+    if window.label() == "meeting-live" {
+        if action == "meeting_popup_close" {
+            window.destroy().map_err(|e| e.to_string())?;
+            return Ok(Value::Null);
+        }
+        if !matches!(
+            action.as_str(),
+            "meeting_read" | "meeting_status" | "meeting_control"
+        ) {
+            return Err("Unavailable in transcript view.".into());
+        }
+    }
+    if action == "meeting_popup" {
+        if let Some(popup) = window.get_webview_window("meeting-live") {
+            popup.show().map_err(|e| e.to_string())?;
+            let _ = popup.unminimize();
+        } else {
+            tauri::WebviewWindowBuilder::new(
+                window.app_handle(),
+                "meeting-live",
+                tauri::WebviewUrl::App("index.html".into()),
+            )
+            .title("Wispr Broke - Live transcript")
+            .inner_size(334., 474.)
+            .min_inner_size(300., 300.)
+            .position(20., 120.)
+            .always_on_top(true)
+            .focused(false)
+            .build()
+            .map_err(|e| e.to_string())?;
+        }
+        return Ok(Value::Null);
+    }
     if action == "ui_ready" {
         if backend.smoke {
             backend.ready.store(true, Ordering::Release);
