@@ -69,7 +69,9 @@ the generated manifest records the actual packaged file, not a bit-reproducibili
 ## Windows x64 installers
 
 Build the portable ZIP and its checksum first. Run these commands from the
-repository root with the .NET 10 SDK and NSIS 3.11 installed. Put
+repository root with the .NET 10 SDK and NSIS 3.11 installed. The artwork
+renderer uses the dependencies from `npm --prefix ui ci` and either Playwright
+Chromium or the installed Microsoft Edge browser. It loads only local SVGs. Put
 `makensis.exe` on PATH or pass its path with `-MakeNSIS`.
 
 ```powershell
@@ -89,11 +91,57 @@ Choose one format. The EXE launches Windows Installer, and both formats use
 the same upgrade code and Start menu shortcut. Keep the upgrade code stable
 and increment the version for every public release.
 
-Before publishing, test installation, upgrade and removal on a clean Windows
-x64 VM. Check the Start menu entry opens Settings and that uninstall leaves
-the user's existing profile intact. Check for local build paths in binaries.
-The build does not sign either file. If signing, sign the MSI before wrapping
-it, then sign the EXE and regenerate both checksums.
+Both Windows downloads use the same native interface. First-time setup shows
+the included models, install location and payload size. **View license** opens
+the full license before proceeding. **Open Wispr Broke** is an explicit action
+on the success screen. Silent installs never start the app. The in-app updater
+handles relaunching after its own silent install.
+
+Check `scripts/test-installer.ps1 -Path <msi>` after changing WiX dialogs.
+The packaging script runs it on the built MSI to catch conflicts with built-in
+dialog sequences, missing license content and unintended automatic launches.
+
+Before publishing, use a clean Windows x64 VM to test the EXE and MSI separately.
+
+- Read and close the license, then cancel before installation. Verify that
+  nothing was installed. Repeat with keyboard navigation and 150% scaling.
+- Install and open Settings. Check the Start menu shortcut. Launch the same
+  MSI again and verify Repair and Remove both offer a confirmation.
+- Install a newer version and verify that only one app entry remains. Check that
+  removal keeps the existing user profile. Check the binaries for local paths.
+- Test quiet installation with `/S` on the EXE and `/qn /norestart` on the MSI.
+  Verify the exit code and that the installer does not launch the application.
+
+### Optional Windows code signing
+
+By default, local builds and the existing GitHub workflow produce unsigned files.
+To sign a release on Windows, use a trusted code signing identity in
+`Cert:\CurrentUser\My` with its private key available through the issuing
+provider. Install the Windows SDK and put SignTool on PATH or pass its full
+path using `-SignTool`. Use the same certificate for both packaging stages.
+Do not store private keys, tokens, PFX files or passwords in the repository.
+
+```powershell
+$version = (Get-Content -Raw tauri.conf.json | ConvertFrom-Json).version
+$signing = @{
+    SigningThumbprint = '<40 hex digits identifying the signing certificate>'
+    TimestampUrl = 'https://timestamp.digicert.com'
+}
+./scripts/package-release.ps1 @signing
+./scripts/package-installers.ps1 @signing -ArchivePath "dist/wispr-broke-$version-windows-x64.zip" -Wix .artifacts/wix/wix.exe
+```
+
+The script signs staged copies of the app and speech worker, updates the worker
+manifest and generates checksums. The installer step verifies the signed payload,
+signs the MSI before embedding it, then signs the EXE before generating the final
+hashes. A missing certificate, invalid signature or absent timestamp fails a
+requested signed build. The certificate thumbprint is only a selector.
+[SignTool](https://learn.microsoft.com/en-us/dotnet/framework/tools/signtool-exe)
+uses SHA-256 for the signature and RFC 3161 timestamp.
+
+A trusted signature identifies the publisher. [SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
+also considers file reputation, so a new signed release may still show a warning.
+Do not instruct users to disable Windows protection.
 
 ## Native smoke test from an extracted ZIP
 

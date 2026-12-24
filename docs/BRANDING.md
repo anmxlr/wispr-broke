@@ -19,3 +19,10 @@ The transparent PNGs in `icons/png/` use the small wallet symbol at 16 through 6
 
 Gabarito is bundled locally. Preserve `third-party/Gabarito-OFL.txt` in binary
 packages; no network request is needed to load the font or brand artwork.
+
+## Windows setup
+
+The EXE and MSI share the native dialogs in `scripts/installer-ui.wxi`.
+`scripts/installer-art.mjs` renders the original wordmark, wallet and grayscale
+voice bars into the setup working directory. Keep copy and buttons as Windows
+Installer controls so text scales with the dialog and keyboard navigation works.
