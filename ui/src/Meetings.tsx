@@ -1,3 +1,4 @@
+import { suggestNames } from "./meetingNames";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AudioLines,
@@ -381,6 +382,7 @@ function ModelPicker({
 }
 
 function SpeakerEditor({
+  suggestion,
   note,
   session,
   id,
@@ -388,9 +390,16 @@ function SpeakerEditor({
   note: Meeting;
   session: Session;
   id: number;
+  suggestion?: string;
 }) {
   const [name, setName] = useState(note.names[id] ?? "");
-  const t = note.turns.find((x) => x.speaker === id);
+  const t = note.turns
+    .filter((x) => x.speaker === id)
+    .reduce<Turn | undefined>(
+      (best, x) =>
+        !best || x.end - x.start > best.end - best.start ? x : best,
+      undefined,
+    );
   const play = async () => {
     if (!t) return;
     const ctx = new AudioContext();
@@ -433,6 +442,15 @@ function SpeakerEditor({
           <Play size={13} />
         </button>
       )}
+      {suggestion && !note.names[id] && !name && (
+        <button
+          type="button"
+          className="text-button"
+          onClick={() => setName(suggestion)}
+        >
+          Use {suggestion}
+        </button>
+      )}
       <input
         placeholder="Display name"
         aria-label={"Name for speaker " + id}
@@ -446,6 +464,105 @@ function SpeakerEditor({
         Apply
       </button>
     </form>
+  );
+}
+
+function People({ note, session }: { note: Meeting; session: Session }) {
+  const [matches, setMatches] = useState<Map<number, string>>();
+  const captions = useRef<HTMLTextAreaElement>(null);
+  const busy = !!session.status?.phase;
+  const ids = Array.from(new Set(note.turns.map((t) => t.speaker))).filter(
+    (i) => i >= 0,
+  );
+  return (
+    <div className="panel meeting-people">
+      <p>
+        {busy
+          ? "Review names after transcription finishes."
+          : "Listen to each voice and apply a name across the meeting. Renaming clears the summary so you can regenerate it."}
+      </p>
+      {!busy && ids.some((i) => i > 0 && !note.names[i]) && (
+        <details className="meeting-match">
+          <summary>Match names from a transcript</summary>
+          <p>
+            Paste labelled lines from Meet or a WebVTT file. Matching runs
+            locally. Review suggestions before applying them.
+          </p>
+          <textarea
+            rows={4}
+            maxLength={500000}
+            ref={captions}
+            placeholder="Alex: I will book the conference room for Monday."
+            aria-label="Named transcript"
+          />
+          <button
+            onClick={() => {
+              if (!captions.current) return;
+              setMatches(
+                suggestNames(
+                  note.turns,
+                  captions.current.value,
+                  Object.values(note.names),
+                ),
+              );
+              captions.current.value = "";
+            }}
+          >
+            Suggest names
+          </button>
+          {matches && !matches.size && (
+            <p role="status">
+              No clear match. Try longer labelled excerpts or name the voices
+              below.
+            </p>
+          )}
+        </details>
+      )}
+      <fieldset disabled={busy}>
+        {ids.map((id) => (
+          <SpeakerEditor
+            key={id}
+            id={id}
+            note={note}
+            session={session}
+            suggestion={matches?.get(id)}
+          />
+        ))}
+      </fieldset>
+    </div>
+  );
+}
+
+function GeneratedNotes({ text }: { text: string }) {
+  if (!text)
+    return (
+      <div className="panel meeting-notes">
+        Generate notes after transcription. Check speaker names first for better
+        attribution.
+      </div>
+    );
+  return (
+    <>
+      <div className="panel meeting-notes">
+        {text.split(/\r?\n/).map((line, i) => {
+          if (!line.trim()) return null;
+          const content = line
+            .replace(/^#{1,6}\s+/, "")
+            .replace(/^[-*]\s+/, "\u2022 ")
+            .split(/\*\*(.+?)\*\*/g)
+            .map((t, j) => (j % 2 ? <strong key={j}>{t}</strong> : t));
+          return /^#{1,6}\s+/.test(line) ? (
+            <h3 key={i}>{content}</h3>
+          ) : (
+            <p key={i}>{content}</p>
+          );
+        })}
+      </div>
+      <p>
+        Generated locally. Check names, dates and decisions against the
+        transcript.
+      </p>
+    </>
   );
 }
 
@@ -510,25 +627,9 @@ function Detail({ session }: { session: Session }) {
       {tab === "Transcript" ? (
         <Turns note={note} live={busy && !note.complete} />
       ) : tab === "Speakers" ? (
-        <div className="panel meeting-people">
-          <p>
-            {busy
-              ? "Review names after transcription finishes."
-              : "Rename a voice across this meeting. Changing a name clears the old summary so you can regenerate it."}
-          </p>
-          <fieldset disabled={busy}>
-            {Array.from(new Set(note.turns.map((t) => t.speaker)))
-              .filter((i) => i >= 0)
-              .map((id) => (
-                <SpeakerEditor key={id} id={id} note={note} session={session} />
-              ))}
-          </fieldset>
-        </div>
+        <People note={note} session={session} />
       ) : (
-        <div className="panel meeting-notes">
-          {note.summary ||
-            "Generate notes after transcription. Check speaker names first for better attribution."}
-        </div>
+        <GeneratedNotes text={note.summary} />
       )}
       {!busy && (
         <div className="meeting-actions">

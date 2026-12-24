@@ -1411,7 +1411,7 @@ test("meeting models, floating transcript, recording controls and name review", 
         {
           start: 1000,
           end: 4100,
-          text: "Please review the mockups.",
+          text: "Please review the new mockups and send your feedback.",
           speaker: 1,
         },
       ],
@@ -1487,7 +1487,9 @@ test("meeting models, floating transcript, recording controls and name review", 
     )
     .toBeLessThanOrEqual(1);
   await button("Start recording").click();
-  await expect(page.getByText("Please review the mockups.")).toBeVisible();
+  await expect(
+    page.getByText("Please review the new mockups and send your feedback."),
+  ).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("popup"))).toBe(
     "1797909900000",
   );
@@ -1498,7 +1500,13 @@ test("meeting models, floating transcript, recording controls and name review", 
   await button("Stop").click();
   await expect(button("All meetings")).toBeVisible();
   await button("Speakers").click();
-  await page.getByLabel("Name for speaker 1").fill("Sam");
+  await page.getByText("Match names from a transcript").click();
+  await page
+    .getByLabel("Named transcript")
+    .fill("Sam: Please review the new mockups and send your feedback.");
+  await button("Suggest names").click();
+  await button("Use Sam").click();
+  await expect(page.getByLabel("Name for speaker 1")).toHaveValue("Sam");
   await button("Apply").click();
   await button("Transcript").click();
   await expect(page.getByText("Sam", { exact: true })).toBeVisible();

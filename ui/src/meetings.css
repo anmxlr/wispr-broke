@@ -267,3 +267,47 @@ time {
     height: 30px;
   }
 }
+
+.meeting-match {
+  margin-top: 18px;
+}
+.meeting-match summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.meeting-match textarea {
+  display: block;
+  padding: 10px;
+  width: 100%;
+  resize: vertical;
+  background: var(--field);
+  font: inherit;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 12px 0;
+}
+.meeting-match summary,
+.meeting-match button {
+  margin-bottom: 8px;
+}
+.meeting-person {
+  flex-wrap: wrap;
+}
+.meeting-person .text-button {
+  max-width: 220px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.meeting-notes p {
+  margin: 8px 0;
+}
+.meeting-notes h3 {
+  margin: 16px 0 8px;
+}
+.meeting-notes > :first-child {
+  margin-top: 0;
+}
+.meeting-notes > :last-child {
+  margin-bottom: 0;
+}
