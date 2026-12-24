@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string] $ArchivePath, [switch] $PassThru)
+param([Parameter(Mandatory)][string] $ArchivePath, [switch] $PassThru, [string] $SigningThumbprint)
 . (Join-Path $PSScriptRoot 'common.ps1')
 $archive = (Resolve-Path -LiteralPath $ArchivePath).Path
 $expected = (Get-Content -Raw -LiteralPath ($archive + '.sha256')).Trim()
@@ -41,6 +41,12 @@ foreach ($required in @('LICENSE','third-party/LFM-Open-License.txt','third-part
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $package 'wispr-broke-build.json') | ConvertFrom-Json
 $worker = $manifest.files.'wispr-broke-stt-worker.exe'
 Assert-FileChecksum (Join-Path $package 'wispr-broke-stt-worker.exe') $worker.sha256 $worker.bytes
+if ($SigningThumbprint) {
+    . (Join-Path $PSScriptRoot 'windows-signing.ps1')
+    foreach ($binary in 'wispr-broke.exe','wispr-broke-stt-worker.exe') {
+        Assert-WindowsSignature (Join-Path $package $binary) $SigningThumbprint
+    }
+}
 $previousData = $env:LOCALAPPDATA
 try {
     $env:LOCALAPPDATA = Join-Path $staging 'isolated-profile'

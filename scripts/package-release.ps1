@@ -1,4 +1,10 @@
-param([switch] $SkipBuild, [switch] $RebuildWorker)
+param(
+    [switch] $SkipBuild, [switch] $RebuildWorker,
+    [ValidatePattern('^[0-9a-fA-F]{40}$')][string] $SigningThumbprint,
+    [string] $SignTool = 'signtool.exe',
+    [string] $TimestampUrl = 'https://timestamp.digicert.com'
+)
+. (Join-Path $PSScriptRoot 'windows-signing.ps1')
 . (Join-Path $PSScriptRoot 'common.ps1')
 if (-not $SkipBuild) { & (Join-Path $PSScriptRoot 'build.ps1') -RebuildWorker:$RebuildWorker }
 & (Join-Path $PSScriptRoot 'verify-artifacts.ps1')
@@ -31,6 +37,17 @@ foreach ($manifest in @('default.json','dictation-catalog.json','cleanup-catalog
     Copy-Item -LiteralPath (Join-Path $RepositoryRoot "models/$manifest") -Destination (Join-Path $package 'models')
 }
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'engine/bin/wispr-broke-build.json') -Destination $package
+if ($SigningThumbprint) {
+    $worker = Join-Path $package 'wispr-broke-stt-worker.exe'
+    Add-WindowsSignature (Join-Path $package 'wispr-broke.exe') $SigningThumbprint $SignTool $TimestampUrl
+    Add-WindowsSignature $worker $SigningThumbprint $SignTool $TimestampUrl
+    # The worker manifest must describe the signed bytes inside the ZIP.
+    $buildPath = Join-Path $package 'wispr-broke-build.json'
+    $build = Get-Content -Raw -LiteralPath $buildPath | ConvertFrom-Json
+    $build.files.'wispr-broke-stt-worker.exe'.bytes = (Get-Item -LiteralPath $worker).Length
+    $build.files.'wispr-broke-stt-worker.exe'.sha256 = (Get-FileHash -LiteralPath $worker).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText($buildPath, ($build | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+}
 $dependencyLicenses = Join-Path $RepositoryRoot '.artifacts/dependency-licenses'
 if (-not (Test-Path -LiteralPath (Join-Path $dependencyLicenses 'inventory.json'))) { throw 'Generate dependency notices with scripts/export-licenses.ps1 before packaging.' }
 $inventory = Get-Content -Raw -LiteralPath (Join-Path $dependencyLicenses 'inventory.json') | ConvertFrom-Json

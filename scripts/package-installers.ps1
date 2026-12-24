@@ -2,8 +2,12 @@ param(
     [Parameter(Mandatory)][string] $ArchivePath,
     [string] $Wix = 'wix',
     [string] $MakeNSIS = 'makensis',
-    [string] $OutputDir
+    [string] $OutputDir,
+    [ValidatePattern('^[0-9a-fA-F]{40}$')][string] $SigningThumbprint,
+    [string] $SignTool = 'signtool.exe',
+    [string] $TimestampUrl = 'https://timestamp.digicert.com'
 )
+. (Join-Path $PSScriptRoot 'windows-signing.ps1')
 . (Join-Path $PSScriptRoot 'common.ps1')
 $version = (Get-Content -Raw -LiteralPath (Join-Path $RepositoryRoot 'tauri.conf.json') | ConvertFrom-Json).version
 $name = "wispr-broke-$version-windows-x64"
@@ -13,11 +17,16 @@ $output = [IO.Directory]::CreateDirectory($OutputDir).FullName
 $work = [IO.Directory]::CreateDirectory((Join-Path $RepositoryRoot ('.artifacts/setup-' + [guid]::NewGuid().ToString('N')))).FullName
 $msi = Join-Path $work "$name.msi"
 $exe = Join-Path $work "$name-setup.exe"
-$package = & (Join-Path $PSScriptRoot 'smoke-release.ps1') -ArchivePath $ArchivePath -PassThru |
+$package = & (Join-Path $PSScriptRoot 'smoke-release.ps1') -ArchivePath $ArchivePath -SigningThumbprint $SigningThumbprint -PassThru |
     ForEach-Object { if ($_ -is [IO.DirectoryInfo]) { $_ } else { Write-Host $_ } }
 if (!$package -or $package.Name -ne $name) { throw 'Unexpected package directory' }
+if (!$SigningThumbprint) {
+    Write-Warning 'Creating unsigned local installers. Windows may show an unknown publisher warning.'
+}
 Invoke-CheckedCommand 'node' @((Join-Path $PSScriptRoot 'installer.mjs'), $package.FullName, $work, $version)
 Invoke-CheckedCommand $Wix @('build', (Join-Path $work 'product.wxs'), '-arch', 'x64', '-ext', 'WixToolset.UI.wixext', '-pdbtype', 'none', '-o', $msi)
+if ($SigningThumbprint) { Add-WindowsSignature $msi $SigningThumbprint $SignTool $TimestampUrl }
+& (Join-Path $PSScriptRoot 'test-installer.ps1') -Path $msi
 # Administrative extraction exercises Windows Installer without registering the app.
 $image = Join-Path $work 'image'
 $log = Join-Path $work 'extract.log'
@@ -33,6 +42,7 @@ foreach ($file in Get-ChildItem -LiteralPath $package.FullName -File -Recurse) {
 Write-Output 'MSI payload matches the tested portable files.'
 $icon = Join-Path $package.FullName 'wispr-broke.ico'
 Invoke-CheckedCommand $MakeNSIS @('/V2', "/DOUTPUT=$exe", "/DMSI=$msi", "/DICON=$icon", "/DVERSION=$version", (Join-Path $PSScriptRoot 'installer.nsi'))
+if ($SigningThumbprint) { Add-WindowsSignature $exe $SigningThumbprint $SignTool $TimestampUrl }
 # NSIS embeds the compressed MSI unchanged. Verify its exact bytes before publishing files.
 Invoke-CheckedCommand 'node' @('-e', "const fs=require('fs');if(!fs.readFileSync(process.argv[1]).includes(fs.readFileSync(process.argv[2])))process.exit(1)", $exe, $msi)
 foreach ($file in @($msi, $exe)) {
