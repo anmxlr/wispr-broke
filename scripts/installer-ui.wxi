@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- These dialogs run in the interactive client only. /qn and the in-app
+       updater continue to use Windows Installer's execute sequence directly. -->
+  <Property Id="ARPNOMODIFY" Value="1" />
+  <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+  <Binary Id="VoiceHeader" SourceFile="$(var.SetupAssets)\brand.bmp" />
+  <WixVariable Id="WixUIDialogBmp" Value="$(var.SetupAssets)\side.bmp" />
+  <WixVariable Id="WixUIBannerBmp" Value="$(var.SetupAssets)\banner.bmp" />
+  <CustomAction Id="OpenSettings" FileRef="$(var.AppFile)" ExeCommand="--settings"
+                Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+
+  <UIRef Id="WixUI_Common" />
+  <UIRef Id="WixUI_ErrorProgressText" />
+  <UI>
+    <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="9" />
+    <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="9" Bold="yes" />
+    <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12" />
+    <TextStyle Id="Heading" FaceName="Segoe UI Semibold" Size="17" />
+    <TextStyle Id="Body" FaceName="Segoe UI" Size="10" />
+    <TextStyle Id="Label" FaceName="Segoe UI Semibold" Size="10" />
+
+    <Dialog Id="SetupStart" Width="390" Height="278" Title="[ProductName] Setup" TrackDiskSpace="yes">
+      <Control Id="Logo" Type="Bitmap" X="0" Y="0" Width="390" Height="70" Text="VoiceHeader" />
+      <Control Id="Title" Type="Text" X="22" Y="84" Width="350" Height="24" Text="{\Heading}Install Wispr Broke" HideCondition="WIX_UPGRADE_DETECTED" />
+      <Control Id="UpdateTitle" Type="Text" X="22" Y="84" Width="350" Height="24" Text="{\Heading}Update Wispr Broke" Hidden="yes" ShowCondition="WIX_UPGRADE_DETECTED" />
+      <Control Id="Intro" Type="Text" X="23" Y="112" Width="346" Height="30"
+               Text="{\Body}Dictate offline in any app. Your voice stays on this PC." />
+      <Control Id="Models" Type="Text" X="23" Y="143" Width="80" Height="16" Text="{\Label}Included" />
+      <Control Id="ModelNames" Type="Text" X="109" Y="143" Width="264" Height="16" Text="{\Body}Canary 180M Flash and Wispr Broke Cleanup 230M" />
+      <Control Id="PathLabel" Type="Text" X="23" Y="165" Width="80" Height="16" Text="{\Label}Location" />
+      <Control Id="Path" Type="Text" X="109" Y="165" Width="264" Height="16" NoPrefix="yes" Text="{\Body}[INSTALLFOLDER]" />
+      <Control Id="Size" Type="Text" X="23" Y="187" Width="80" Height="16" Text="{\Label}Version" />
+      <Control Id="Details" Type="Text" X="109" Y="187" Width="264" Height="16" Text="{\Body}[ProductVersion]    /    Windows x64    /    $(var.PayloadMB) MB on disk" />
+      <Control Id="Consent" Type="Text" X="23" Y="215" Width="348" Height="15" Text="By choosing Install, you agree to the license terms." />
+      <Control Id="Divider" Type="Line" X="0" Y="236" Width="390" Height="0" />
+      <Control Id="Install" Type="PushButton" X="284" Y="246" Width="84" Height="22" Text="&amp;Install" ElevationShield="yes" Default="yes">
+        <Publish Event="SpawnWaitDialog" Value="WaitForCostingDlg" Condition="CostingComplete = 1" />
+        <Publish Event="SpawnDialog" Value="OutOfDiskDlg" Condition="OutOfDiskSpace = 1" />
+        <Publish Event="EndDialog" Value="Return" Condition="OutOfDiskSpace &lt;&gt; 1" />
+      </Control>
+      <Control Id="Cancel" Type="PushButton" X="211" Y="246" Width="67" Height="22" Text="Cancel" Cancel="yes">
+        <Publish Event="EndDialog" Value="Exit" />
+      </Control>
+      <Control Id="Terms" Type="PushButton" X="22" Y="246" Width="86" Height="22" Text="View &amp;license">
+        <Publish Event="SpawnDialog" Value="LicenseDetails" />
+      </Control>
+    </Dialog>
+
+    <Dialog Id="LicenseDetails" Width="365" Height="263" Title="[ProductName] License">
+      <Control Id="LicenseText" Type="ScrollableText" X="14" Y="14" Width="337" Height="202" Sunken="yes" TabSkip="no">
+        <Text SourceFile="$(var.SetupAssets)\license.rtf" />
+      </Control>
+      <Control Id="Close" Type="PushButton" X="273" Y="228" Width="78" Height="22" Text="&amp;Close" Default="yes" Cancel="yes">
+        <Publish Event="EndDialog" Value="Return" />
+      </Control>
+    </Dialog>
+
+    <Dialog Id="SetupProgress" Width="390" Height="278" Title="[ProductName] Setup" Modeless="yes">
+      <Control Id="Logo" Type="Bitmap" X="0" Y="0" Width="390" Height="70" Text="VoiceHeader" />
+      <Control Id="Title" Type="Text" X="22" Y="90" Width="350" Height="26" Text="{\Heading}Setting up Wispr Broke" HideCondition="REMOVE~=&quot;ALL&quot;" />
+      <Control Id="Removing" Type="Text" X="22" Y="90" Width="350" Height="26" Text="{\Heading}Removing Wispr Broke" Hidden="yes" ShowCondition="REMOVE~=&quot;ALL&quot;" />
+      <Control Id="Action" Type="Text" X="23" Y="132" Width="344" Height="25" NoPrefix="yes">
+        <Subscribe Event="ActionText" Attribute="Text" />
+      </Control>
+      <Control Id="Progress" Type="ProgressBar" X="23" Y="156" Width="344" Height="10" ProgressBlocks="yes" Text="Setup progress">
+        <Subscribe Event="SetProgress" Attribute="Progress" />
+      </Control>
+      <Control Id="Hint" Type="Text" HideCondition="REMOVE~=&quot;ALL&quot;" X="23" Y="185" Width="344" Height="30" Text="{\Body}You can open Wispr Broke from the Start menu after setup." />
+      <Control Id="Divider" Type="Line" X="0" Y="236" Width="390" Height="0" />
+      <Control Id="Cancel" Type="PushButton" X="301" Y="246" Width="67" Height="22" Text="Cancel" Cancel="yes">
+        <Publish Event="SpawnDialog" Value="CancelDlg" />
+      </Control>
+    </Dialog>
+
+    <Dialog Id="SetupDone" Width="390" Height="278" Title="[ProductName] Setup">
+      <Control Id="Logo" Type="Bitmap" X="0" Y="0" Width="390" Height="70" Text="VoiceHeader" />
+      <Control Id="Title" Type="Text" X="22" Y="90" Width="350" Height="26" Text="{\Heading}Setup complete" />
+      <Control Id="Next" Type="Text" X="23" Y="128" Width="344" Height="40" Text="{\Body}Open Wispr Broke, click in a text field and press Ctrl + Space to start dictating. You can change this shortcut in Settings." HideCondition="REMOVE~=&quot;ALL&quot;" />
+      <Control Id="Cleanup" Type="Text" X="23" Y="181" Width="344" Height="38" Text="{\Body}To enable cleanup, open Settings, choose Models and install the llama.cpp engine under Cleanup." HideCondition="REMOVE~=&quot;ALL&quot;" />
+      <Control Id="Removed" Type="Text" X="23" Y="128" Width="344" Height="40" Text="{\Body}Wispr Broke has been removed. Your settings and recordings remain on this device." Hidden="yes" ShowCondition="REMOVE~=&quot;ALL&quot;" />
+      <Control Id="Divider" Type="Line" X="0" Y="236" Width="390" Height="0" />
+      <Control Id="Open" Type="PushButton" X="184" Y="246" Width="111" Height="22" Text="&amp;Open Wispr Broke" HideCondition="REMOVE~=&quot;ALL&quot; OR Installed">
+        <Publish Event="DoAction" Value="OpenSettings" Condition="NOT Installed AND NOT (REMOVE~=&quot;ALL&quot;)" Order="1" />
+        <Publish Event="EndDialog" Value="Return" Order="2" />
+      </Control>
+      <Control Id="Done" Type="PushButton" X="301" Y="246" Width="67" Height="22" Text="&amp;Done" Default="yes" Cancel="yes">
+        <Publish Event="EndDialog" Value="Return" />
+      </Control>
+    </Dialog>
+
+    <!-- Let WiX and Restart Manager handle open files, errors and maintenance. -->
+    <DialogRef Id="ErrorDlg" />
+    <DialogRef Id="FatalError" />
+    <DialogRef Id="FilesInUse" />
+    <DialogRef Id="MsiRMFilesInUse" />
+    <DialogRef Id="ResumeDlg" />
+    <Dialog Id="SetupManage" Width="390" Height="278" Title="[ProductName] Setup">
+      <Control Id="Logo" Type="Bitmap" X="0" Y="0" Width="390" Height="70" Text="VoiceHeader" />
+      <Control Id="Title" Type="Text" X="22" Y="84" Width="350" Height="24" Text="{\Heading}Manage Wispr Broke" />
+      <Control Id="Intro" Type="Text" X="23" Y="112" Width="346" Height="20" Text="{\Body}Version [ProductVersion] is already installed on this PC." />
+      <Control Id="Repair" Type="PushButton" X="22" Y="144" Width="80" Height="22" Text="&amp;Repair" DisableCondition="ARPNOREPAIR">
+        <Publish Property="WixUI_InstallMode" Value="Repair" />
+        <Publish Event="NewDialog" Value="VerifyReadyDlg" />
+      </Control>
+      <Control Id="RepairText" Type="Text" X="114" Y="147" Width="252" Height="32" Text="{\Body}Restore missing files and shortcuts." />
+      <Control Id="Remove" Type="PushButton" X="22" Y="187" Width="80" Height="22" Text="&amp;Remove" DisableCondition="ARPNOREMOVE">
+        <Publish Property="WixUI_InstallMode" Value="Remove" />
+        <Publish Event="NewDialog" Value="VerifyReadyDlg" />
+      </Control>
+      <Control Id="RemoveText" Type="Text" X="114" Y="184" Width="252" Height="40" Text="{\Body}Uninstall the app for all users. Personal settings and recordings stay on this PC." />
+      <Control Id="Divider" Type="Line" X="0" Y="236" Width="390" Height="0" />
+      <Control Id="Cancel" Type="PushButton" X="301" Y="246" Width="67" Height="22" Text="Cancel" Default="yes" Cancel="yes">
+        <Publish Event="EndDialog" Value="Exit" />
+      </Control>
+    </Dialog>
+    <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="SetupManage" />
+
+    <InstallUISequence>
+      <Show Dialog="SetupStart" Before="ResumeDlg" Condition="NOT Installed" />
+      <Show Dialog="override ResumeDlg" Before="SetupManage" Condition="Installed AND (RESUME OR Preselected)" />
+      <Show Dialog="SetupManage" Before="SetupProgress" Condition="Installed AND NOT (RESUME OR Preselected)" />
+      <Show Dialog="SetupProgress" Before="ExecuteAction" />
+      <Show Dialog="SetupDone" OnExit="success" />
+    </InstallUISequence>
+  </UI>
+</Include>
