@@ -39,6 +39,9 @@ struct Meeting {
     summary_model: String,
     names: BTreeMap<i32, String>,
     turns: Vec<Turn>,
+    // Text imports keep the original formatting without inventing voices or timing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transcript: Option<String>,
     summary: String,
     complete: bool,
 }
@@ -67,6 +70,12 @@ impl Meeting {
 
 fn model_dir(settings: &Settings) -> PathBuf {
     settings.root.join("meeting-models")
+}
+fn new_id() -> Result<String> {
+    Ok(SystemTime::now()
+        .duration_since(UNIX_EPOCH)?
+        .as_millis()
+        .to_string())
 }
 fn session(root: &Path, id: &str) -> Result<PathBuf> {
     ensure!(
@@ -171,7 +180,7 @@ impl Manager {
                             continue;
                         }
                         if let Ok(m) = Meeting::load(&entry.path()) {
-                            meetings.push(json!({"id":id,"title":m.title,"duration":m.duration,"complete":m.complete}));
+                            meetings.push(json!({"id":id,"title":m.title,"duration":m.duration,"complete":m.complete,"imported":m.transcript.is_some()}));
                         }
                     }
                 }
@@ -218,6 +227,39 @@ impl Manager {
                     models::install(&models, &model, &c.stop)
                 })
             }
+            "meeting_import_transcript" => {
+                let summary = models::find(field("summary"))?;
+                ensure!(summary.kind == "summary", "Choose a meeting summarizer.");
+                let text = field("transcript");
+                ensure!(!text.trim().is_empty(), "Enter a transcript first.");
+                ensure!(text.len() <= 512 * 1024, "Use a transcript up to 512 KB.");
+                ensure!(!text.contains('\0'), "Use a plain text transcript.");
+                let title = field("title").trim().chars().take(120).collect::<String>();
+                let mut state = self.0.lock().unwrap();
+                ensure!(
+                    state.phase.is_empty(),
+                    "Finish the active meeting task first."
+                );
+                let note = Meeting {
+                    id: new_id()?,
+                    title: if title.is_empty() {
+                        "Imported transcript".into()
+                    } else {
+                        title
+                    },
+                    summary_model: summary.id,
+                    transcript: Some(text.to_owned()),
+                    complete: true,
+                    ..Default::default()
+                };
+                let dir = session(&root, &note.id)?;
+                fs::create_dir_all(&root)?;
+                fs::create_dir(&dir)?;
+                note.save(&dir)?;
+                state.error.clear();
+                state.revision += 1;
+                Ok(json!(note.id))
+            }
             "meeting_begin" => {
                 let speaker = models::find(field("speaker"))?;
                 let summary = models::find(field("summary"))?;
@@ -240,10 +282,7 @@ impl Manager {
                     !auto || settings.llama_server.is_file(),
                     "Install llama.cpp in Models > Cleanup first."
                 );
-                let now = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)?
-                    .as_millis()
-                    .to_string();
+                let now = new_id()?;
                 let dir = session(&root, &now)?;
                 let source = field("source").to_owned();
                 let wav = field("wav").to_owned();
@@ -320,6 +359,7 @@ impl Manager {
                     move |manager, c| {
                         let mut note = Meeting::load(&dir)?;
                         if retry {
+                            ensure!(note.transcript.is_none(), "This meeting has no recording.");
                             manager.process(
                                 &dir,
                                 &mut note,
@@ -684,6 +724,118 @@ mod tests {
         fs::remove_dir(root.join("meetings")).unwrap();
         fs::remove_dir(root).unwrap();
     }
+    fn text_settings(root: PathBuf) -> Settings {
+        Settings {
+            root,
+            speech_model: PathBuf::new(),
+            enhancer_model: PathBuf::new(),
+            llama_server: PathBuf::new(),
+            preferences: Default::default(),
+        }
+    }
+
+    #[test]
+    fn transcript_import_needs_no_audio_and_survives_failed_generation() {
+        let root = std::env::temp_dir().join(format!(
+            "wispr-import-{}-{}",
+            std::process::id(),
+            new_id().unwrap()
+        ));
+        let settings = text_settings(root.clone());
+        let m = Manager::default();
+        let speech = engine::Service::start().unwrap();
+        let ask =
+            |action: &str, data: Value| m.request(settings.clone(), speech.clone(), action, data);
+        let import = |text: &str| {
+            ask(
+                "meeting_import_transcript",
+                json!({
+                    "title":" Design ", "summary":"lfm-transcript", "transcript": text
+                }),
+            )
+        };
+        assert!(import("  \r\n").is_err());
+        assert!(import("binary\0data").is_err());
+        assert!(import(&"é".repeat(256 * 1024 + 1)).is_err());
+        assert!(
+            ask(
+                "meeting_import_transcript",
+                json!({"summary":"wespeaker","transcript":"Hello"})
+            )
+            .is_err()
+        );
+        m.phase("recording");
+        assert!(import("busy").is_err());
+        m.phase("");
+        assert!(!root.join("meetings").exists());
+
+        let text = "  Alex: Hello\r\n\r\n  Priya: Hi!\n";
+        let id = import(text).unwrap();
+        let target = json!({"id": id});
+        let listing = ask("meeting_list", Value::Null).unwrap();
+        assert_eq!(listing[0]["imported"], true);
+        assert_eq!(listing[0]["title"], "Design");
+        assert!(listing[0].get("transcript").is_none());
+        ask("meeting_summarize", target.clone()).unwrap();
+        while m.busy() {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            ask("meeting_status", Value::Null).unwrap()["error"]
+                .as_str()
+                .unwrap()
+                .contains("summarizer")
+        );
+        let note = ask("meeting_read", target.clone()).unwrap();
+        assert_eq!(note["complete"], true);
+        assert_eq!(note["transcript"], text);
+        assert_eq!(note["audio"], false);
+        assert_eq!(note["turns"], json!([]));
+        assert_eq!(note["summaryModel"], "lfm-transcript");
+        ask("meeting_delete", target).unwrap();
+        assert_eq!(ask("meeting_list", Value::Null).unwrap(), json!([]));
+        fs::remove_dir(root.join("meetings")).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "Requires a disposable meeting root with LFM2 Transcript and a local llama-server"]
+    fn local_transcript_summary() {
+        let mut settings =
+            text_settings(std::env::var_os("WISPR_MEETING_TEST_ROOT").unwrap().into());
+        settings.llama_server = std::env::var_os("WISPR_MEETING_TEST_SERVER")
+            .unwrap()
+            .into();
+        let manager = Manager::default();
+        let service = engine::Service::start().unwrap();
+        let ask = |action: &str, data: Value| {
+            manager
+                .request(settings.clone(), service.clone(), action, data)
+                .unwrap()
+        };
+        let transcript = "[00:01] Alex: We agreed to launch on Friday.\n[00:07] Priya: I'll email the release notes to the team on Thursday.\n[00:15] Alex: Great. I will test the installer before the launch.";
+        let id = ask(
+            "meeting_import_transcript",
+            json!({
+                "title":"Launch review", "summary":"lfm-transcript", "transcript": transcript
+            }),
+        );
+        let target = json!({"id":id});
+        ask("meeting_summarize", target.clone());
+        while manager.busy() {
+            thread::sleep(Duration::from_millis(150));
+        }
+        let status = ask("meeting_status", Value::Null);
+        let note = ask("meeting_read", target.clone());
+        ask("meeting_delete", target);
+        assert_eq!(status["error"], "", "{status}");
+        assert_eq!(note["transcript"], transcript);
+        let summary = note["summary"].as_str().unwrap();
+        println!("Generated notes: {summary}");
+        assert!(!summary.trim().is_empty());
+    }
+
     #[test]
     fn ids_cannot_escape_the_meetings_directory() {
         for id in ["../2020123456", "", "127.0.0.1", "20260101120000"] {

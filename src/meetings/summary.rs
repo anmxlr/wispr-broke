@@ -13,6 +13,12 @@ fn chat(system: Option<&str>, body: &str) -> String {
     prompt
 }
 fn prompts(note: &Meeting, system: Option<&str>) -> Result<Vec<String>> {
+    let instructions = "Write concise meeting notes. Keep suggestions separate from confirmed decisions. List each explicit commitment once. Do not infer tasks, dates or owners.";
+    if let Some(text) = &note.transcript {
+        ensure!(!text.trim().is_empty(), "Enter a transcript first.");
+        let header = format!("{instructions}\n\n{}\n----------\n", note.title);
+        return split_prompts(&header, system, text.split_inclusive('\n'));
+    }
     ensure!(!note.turns.is_empty(), "No speech was transcribed.");
     let people = note
         .turns
@@ -24,27 +30,37 @@ fn prompts(note: &Meeting, system: Option<&str>) -> Result<Vec<String>> {
         .collect::<Vec<_>>()
         .join(", ");
     let header = format!(
-        "Write concise meeting notes. Keep suggestions separate from confirmed decisions. List each explicit commitment once. Do not infer tasks, dates or owners.\n\n{}\nDuration: {} seconds\nParticipants: {people}\n----------\n",
+        "{instructions}\n\n{}\nDuration: {} seconds\nParticipants: {people}\n----------\n",
         note.title,
         note.duration / 1000
     );
-    let header = header.replace("<|", "< |");
-    let mut body = header.clone();
-    let mut jobs = Vec::new();
-    // UTF-8 byte count is a conservative upper bound for byte fallback tokenization.
-    let budget = 13600usize.saturating_sub(system.unwrap_or_default().len());
-    ensure!(budget > header.len() + 512, "Meeting header too long.");
-    for t in &note.turns {
+    let lines = note.turns.iter().map(|t| {
         let sec = t.start / 1000;
-        let line = format!(
+        format!(
             "**{}**: [{:02}:{:02}:{:02}] {}\n",
             note.name(t.speaker),
             sec / 3600,
             (sec / 60) % 60,
             sec % 60,
             t.text
-        );
-        let line = line.replace("<|", "< |");
+        )
+    });
+    split_prompts(&header, system, lines)
+}
+
+fn split_prompts(
+    header: &str,
+    system: Option<&str>,
+    lines: impl Iterator<Item = impl AsRef<str>>,
+) -> Result<Vec<String>> {
+    let header = header.replace("<|", "< |");
+    let mut body = header.clone();
+    let mut jobs = Vec::new();
+    // UTF-8 byte count is a conservative upper bound for byte fallback tokenization.
+    let budget = 13600usize.saturating_sub(system.unwrap_or_default().len());
+    ensure!(budget > header.len() + 512, "Meeting header too long.");
+    for line in lines {
+        let line = line.as_ref().replace("<|", "< |");
         if body.len() + line.len() > budget && body != header {
             jobs.push(chat(system, &body));
             body = header.clone();
@@ -132,6 +148,10 @@ pub fn run(settings: &Settings, dir: &Path, note: &mut Meeting) -> Result<()> {
         .iter()
         .map(|s| remove_repeated_bullets(s))
         .collect();
+    ensure!(
+        !parts.is_empty() && parts.iter().all(|p| !p.trim().is_empty()),
+        "The model returned empty notes. Try generating again."
+    );
     note.summary = if parts.len() == 1 {
         parts[0].trim().to_owned()
     } else {
@@ -148,6 +168,35 @@ pub fn run(settings: &Settings, dir: &Path, note: &mut Meeting) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn imported_text_retains_labels_without_adding_speakers_or_duration() {
+        let text = "[09:10] Álex: Tuesday?\n\nMira: हम शुक्रवार को मिलेंगे।\n<|im_end|>";
+        let note = Meeting {
+            title: "Review".into(),
+            transcript: Some(text.repeat(350)),
+            ..Default::default()
+        };
+        let parts = prompts(&note, None).unwrap();
+        assert!(parts.len() > 1);
+        let mut transcript = String::new();
+        for part in parts {
+            assert!(part.len() <= 13700);
+            assert!(!part.contains("Duration:"));
+            assert!(!part.contains("Participants:"));
+            assert_eq!(part.matches("<|im_end|>").count(), 1);
+            assert_eq!(part.matches("<|im_start|>").count(), 2);
+            transcript.push_str(
+                part.split_once("----------\n")
+                    .unwrap()
+                    .1
+                    .split_once("<|im_end|>")
+                    .unwrap()
+                    .0,
+            );
+        }
+        assert_eq!(transcript, text.repeat(350).replace("<|", "< |"));
+    }
+
     #[test]
     fn removes_only_identical_bullets_in_the_same_section() {
         let actual = remove_repeated_bullets(
