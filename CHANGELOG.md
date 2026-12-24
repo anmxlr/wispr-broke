@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.8 (2026-12-24)
+
+- Search the new Settings sidebar with Ctrl+K and open dedicated Shortcuts, Dictionary, Appearance and Performance pages.
+- Choose Efficiency, Balanced, Performance or Custom model loading. Existing unload timers are preserved.
+- See system memory in Settings, filter long device lists and check memory guidance before downloading models.
+- Reduce idle processing and memory use during audio imports. Linux shortcuts now wake the app directly.
+- Windows adds a notch preview and smoother waveform updates. The existing macOS download stays at 0.1.6.
+
 ## 0.1.7 (2026-12-23)
 
 - Refresh transcription and cleanup model lists in Settings without updating the app.

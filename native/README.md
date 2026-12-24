@@ -1,4 +1,4 @@
-# Wispr Broke 0.1.7 for macOS and Linux
+# Wispr Broke 0.1.8 for macOS and Linux
 
 Both downloads include Canary 180M Flash for dictation and Wispr Broke 230M
 for local cleanup. Both run offline on CPU. No account or separate engine
