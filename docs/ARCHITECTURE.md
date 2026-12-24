@@ -118,6 +118,40 @@ navigation resumes shortcuts. The native host also recovers when Settings loses
 focus or exits. Saved shortcut changes replace the registered chords immediately.
 Output status and clipboard restoration continue with Settings open.
 
+## Meetings
+
+The Settings process owns one meeting task at a time. The tray's clipboard and
+dictation shortcuts stay separate. The shared code is in `src/meetings`.
+
+- `capture.rs` writes two synchronized PCM tracks incrementally. Windows uses
+  WASAPI loopback and microphone endpoints. The native build uses CPAL with a
+  separate monitor input. A shared clock pads long silent gaps. Pause omits
+  samples from both tracks. Muting writes zeros to the microphone track.
+- `mod.rs` reads short windows from disk and looks for a shared pause near each
+  boundary. Slow inference does not require retaining unprocessed audio in RAM.
+  The transcript is checkpointed after each window. A failed analysis can be
+  retried from saved audio. The number of turns and voice vectors grows with
+  meeting length.
+- `speakers.py` runs as a per-session worker over pipes. It segments each track,
+  reserves the local label for the microphone and uses the selected embedding
+  model for remote identities. Short or overlapping speech may remain unassigned.
+  A final pass compares voice vectors against accumulated profiles. These
+  profiles are discarded when the worker exits.
+- The existing local speech worker transcribes each interval. The meeting
+  worker releases the diarizer and requests unloading of the speech model
+  before calling `summary.rs`. Windows uses a separate llama.cpp server.
+  macOS and Linux invoke the bundled cleanup executable in meeting mode.
+- The React view polls status while busy and fetches updated transcripts on
+  revisions and phase changes. The floating view renders the latest 100 turns.
+  The review view starts with 100 turns and can load earlier or later text
+  from the saved transcript.
+- `models/meetings.json` is a build-time allowlist separate from the refreshable
+  dictation and cleanup catalogs. Each entry requires an ID, kind, name, file,
+  size, HTTPS URL and SHA-256 digest. The current summarizer receives a single
+  user message with the transcript, names and timestamps. A future compatible
+  ChatML model can add a non-null `system` string. Other chat templates need
+  an adapter. Changes to this catalog require a rebuild.
+
 ## Selection cleanup
 
 A separate configurable shortcut starts selection cleanup without a microphone or

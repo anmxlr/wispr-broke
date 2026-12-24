@@ -13,7 +13,7 @@ into a formatted email signature.
 Wispr Broke sends neither to a cloud AI service. It's free and open source,
 requires no account, and works offline once the models and runtimes are installed.
 
-[Downloads](#downloads) | [Cleanup](#on-device-cleanup) | [Dictionary](#personal-dictionary) | [Snippets](#spoken-snippets-on-windows) | [Shortcuts](#use-it) | [Build](#build-and-run) | [Privacy](docs/PRIVACY.md)
+[Downloads](#downloads) | [Meetings](#local-meeting-notes) | [Cleanup](#on-device-cleanup) | [Dictionary](#personal-dictionary) | [Snippets](#spoken-snippets-on-windows) | [Shortcuts](#use-it) | [Build](#build-and-run) | [Privacy](docs/PRIVACY.md)
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/settings-light.png">
@@ -64,6 +64,18 @@ on your hardware and the model you choose.
 [Set up local cleanup](#local-cleanup-models) or compare the models in Settings.
 
 ![Cleanup settings with the local engine selector and available models](docs/screenshots/cleanup.png)
+
+## Local meeting notes
+
+The current source build adds **Settings > Meetings**. Record your microphone and
+meeting audio separately, or import a WAV. Follow speaker-labelled turns in
+Settings or an optional floating window. Review voice samples, correct individual
+turns and generate local notes with Liquid LFM2 Transcript. The speaker models
+and optional summarizer download separately.
+
+Meeting recordings are kept independently of the dictation history limit.
+Read [setup, platform requirements and speaker review](docs/MEETINGS.md) before
+your first call.
 
 ## Performance profiles
 
@@ -285,7 +297,7 @@ audio, but review diagnostics before sharing them. Clipboard history and sync ar
 controlled by Windows and other software.
 
 There is no app-level telemetry or cloud transcription. Model downloads contact
-Hugging Face, cleanup uses a local loopback server, and external links open in your
+GitHub and Hugging Face, cleanup uses a local loopback server, and external links open in your
 browser. Read [the privacy details](docs/PRIVACY.md) for retention, networking, and
 cleanup behavior. Existing Bean Dictation profiles migrate on first launch while
 preserving conflicting files; external model paths remain valid.

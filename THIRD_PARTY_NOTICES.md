@@ -27,6 +27,17 @@ The default recording start/stop cues are ported from Bean Desktop's
 `f4823f8c506bc5854edf7bb57743df2adadf0062`. They are synthesized locally; no
 external sound recordings are bundled.
 
+## Optional meeting models and runtime
+
+The [meeting catalog](models/meetings.json) points to external downloads.
+Speaker processing uses [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx),
+[pyannote segmentation](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-segmentation-models),
+and a choice of [WeSpeaker or 3D-Speaker embedding models](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models).
+The worker uses [Python](https://www.python.org/), [NumPy](https://numpy.org/)
+and [uv](https://github.com/astral-sh/uv) for setup. Meeting notes use the
+[LiquidAI LFM2 2.6B Transcript GGUF](https://huggingface.co/LiquidAI/LFM2-2.6B-Transcript-GGUF).
+Review each upstream project's terms before redistributing any weights or runtime.
+
 ## Bundled models
 
 - [NVIDIA Canary 180M Flash](https://huggingface.co/nvidia/canary-180m-flash)

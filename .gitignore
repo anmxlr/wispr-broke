@@ -21,6 +21,9 @@
 *.gguf
 *.part
 recordings/
+/meetings/
+meeting-models/
+meeting.json
 history.json*
 settings.json*
 settings.*.json

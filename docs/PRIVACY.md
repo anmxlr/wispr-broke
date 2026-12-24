@@ -36,6 +36,34 @@ Selection cleanup reads the focused selection locally. If nothing is highlighted
 it attempts to select the entire field. Review the field before using the shortcut,
 especially in an editor containing sensitive information.
 
+## Meetings
+
+Recording is opt-in. The selected output can contain unrelated sounds, and the
+microphone can record while muted in a conferencing app. Use the meeting controls
+to mute, pause, or stop. Hiding the transcript or minimizing the window keeps the
+recorder running.
+
+Meeting data has a separate retention policy from dictation history. The app
+stores raw 16 kHz mono 16-bit audio tracks and plain-text JSON in
+`meetings/<id>` under the app data directory until you remove them. Budget about
+230 MB per recorded hour for two tracks, or 115 MB per hour for imported audio.
+Setting dictation history to zero does not delete meetings. App-level encryption
+is not provided. Device backups, clipboard history and exported copies may retain
+sensitive information. The title, applied speaker names, transcript and generated
+notes are stored with the meeting. Default display name, device and model choices
+are saved in the Settings webview's local storage.
+
+Voice embeddings are scoped to the current analysis worker. Pasted labelled
+captions are compared in the Settings view and cleared after matching. The app
+does not retain the pasted source or send it to a service. It does not take
+screenshots or connect to a meeting account.
+
+Model setup downloads weights from GitHub and Hugging Face. The first speaker
+installation uses uv to provision Python and packages from distribution hosts
+and PyPI. Analysis uses local processes after setup. On Windows, the summarizer
+uses a private llama.cpp server on the loopback interface. Avoid sharing the
+`meetings` or `meeting-models` directories in bug reports.
+
 ## Network use
 
 - On Windows, checking for updates contacts GitHub Releases only when requested.
