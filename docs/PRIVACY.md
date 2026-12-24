@@ -53,6 +53,11 @@ sensitive information. The title, applied speaker names, transcript and generate
 notes are stored with the meeting. Default display name, device and model choices
 are saved in the Settings webview's local storage.
 
+**Import transcript** saves the supplied text with the meeting when you choose
+**Save transcript** or **Generate notes**. Text imports create no audio or voice
+embeddings. Deleting the meeting removes the saved copy and notes. Any source
+file stays in its original location.
+
 Voice embeddings are scoped to the current analysis worker. Pasted labelled
 captions are compared in the Settings view and cleared after matching. The app
 does not retain the pasted source or send it to a service. It does not take

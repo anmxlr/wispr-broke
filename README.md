@@ -73,6 +73,10 @@ Settings or an optional floating window. Review voice samples, correct individua
 turns and generate local notes with Liquid LFM2 Transcript. The speaker models
 and optional summarizer download separately.
 
+Already have a transcript? Choose **Meetings > Import transcript** to paste text
+or open a TXT, Markdown, VTT or SRT file. **Generate notes** saves the transcript
+and summarizes it locally without recording audio or installing a speaker model.
+
 Meeting recordings are kept independently of the dictation history limit.
 Read [setup, platform requirements and speaker review](docs/MEETINGS.md) before
 your first call.

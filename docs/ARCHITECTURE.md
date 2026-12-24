@@ -141,6 +141,10 @@ dictation shortcuts stay separate. The shared code is in `src/meetings`.
   worker releases the diarizer and requests unloading of the speech model
   before calling `summary.rs`. Windows uses a separate llama.cpp server.
   macOS and Linux invoke the bundled cleanup executable in meeting mode.
+- Text imports persist a complete meeting with the original transcript and no
+  audio tracks or inferred speaker turns. The same summary worker accepts this
+  text directly, splitting long inputs on line and UTF-8 boundaries. The saved
+  text remains available if inference fails.
 - The React view polls status while busy and fetches updated transcripts on
   revisions and phase changes. The floating view renders the latest 100 turns.
   The review view starts with 100 turns and can load earlier or later text

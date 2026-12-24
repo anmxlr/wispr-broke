@@ -2,7 +2,15 @@
 
 In a build with Meetings, open **Settings > Meetings**. The app only records when you press **Start recording**. Get agreement from everyone first. For a trial without recording, import a short mono or stereo PCM WAV. A WAV is treated as one mixed source, so all of its voices get remote speaker labels.
 
-## Set up once
+## Summarize an existing transcript
+
+1. Open **Settings > Meetings > Import transcript**. Paste the text or choose **Open text file**. The app accepts UTF-8 TXT, Markdown, VTT and SRT files up to 512 KB. You can edit the text and title before saving.
+2. Under **Meeting models**, download **Liquid LFM2 2.6B Transcript Q6_K**. On Windows, also install llama.cpp in **Models > Cleanup**. You can skip the transcriber, speaker model and Python setup for text imports.
+3. Choose **Generate notes**. This saves a local copy of the transcript before running the summarizer, even when automatic summaries for recordings are off. If setup is incomplete, choose **Save transcript**, finish setup, then reopen it under **Saved meetings** and choose **Generate notes**.
+
+Include speaker names and timestamps when available. The app keeps the text as supplied, including subtitle cues. It does not infer missing names or times. Use the search box below the notes to check matching lines in the original transcript. Long transcripts produce numbered sections. Deleting a meeting leaves the original file untouched.
+
+## Set up recording or WAV import
 
 1. In **Models**, select an installed transcriber for the language of the call. Meetings uses the same speech engine as dictation.
 2. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) if needed and restart the app. Under **Meetings > Meeting models**, choose a speaker model and click its download button. The first installation also sets up an isolated Python 3.12 environment with sherpa-onnx and NumPy. It needs compatible binary packages for your platform.
