@@ -48,7 +48,15 @@ cp LICENSE THIRD_PARTY_NOTICES.md native/README.md "$resources/"
 mkdir -p "$resources/engine" "$resources/third-party"
 cp -R engine/licenses engine/LICENSE-HANDY "$resources/engine/"
 cp third-party/Whisper-Apache-2.0.txt third-party/LFM-Open-License.txt "$resources/third-party/"
-python3 - "$resources" <<'PY'
+if find "$resources" -iname '*.gguf' -print -quit | grep -q .; then
+  echo "Unexpected weights in the release directory" >&2
+  exit 1
+fi
+# Keep the offline engine test fixtures outside the packaged application.
+export WISPR_SMOKE_MODELS
+WISPR_SMOKE_MODELS=$(mktemp -d)
+trap 'rm -f "$WISPR_SMOKE_MODELS/model.gguf" "$WISPR_SMOKE_MODELS/cleanup.gguf"; rmdir "$WISPR_SMOKE_MODELS"' EXIT
+python3 - "$WISPR_SMOKE_MODELS" <<'PY'
 import json, hashlib, pathlib, sys, subprocess
 m=json.load(open("models/default.json"))
 dest=pathlib.Path(sys.argv[1])/"model.gguf"

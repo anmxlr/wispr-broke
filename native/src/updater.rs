@@ -122,7 +122,7 @@ impl Package {
         }
         ensure!(
             dir.ends_with("wispr-broke")
-                && dir.join("model.gguf").is_file()
+                && dir.join("wispr-broke-stt-worker").is_file()
                 && dir.join("wispr-cleanup").is_file(),
             "Run the packaged app to update."
         );

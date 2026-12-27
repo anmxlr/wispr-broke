@@ -26,8 +26,8 @@
       <Control Id="UpdateTitle" Type="Text" X="22" Y="84" Width="350" Height="24" Text="{\Heading}Update Wispr Broke" Hidden="yes" ShowCondition="WIX_UPGRADE_DETECTED" />
       <Control Id="Intro" Type="Text" X="23" Y="112" Width="346" Height="30"
                Text="{\Body}Dictate offline in any app. Your voice stays on this PC." />
-      <Control Id="Models" Type="Text" X="23" Y="143" Width="80" Height="16" Text="{\Label}Included" />
-      <Control Id="ModelNames" Type="Text" X="109" Y="143" Width="264" Height="16" Text="{\Body}Canary 180M Flash and Wispr Broke Cleanup 230M" />
+      <Control Id="Models" Type="Text" X="23" Y="143" Width="80" Height="16" Text="{\Label}Models" />
+      <Control Id="ModelNames" Type="Text" X="109" Y="143" Width="264" Height="16" Text="{\Body}Choose and download models on first launch" />
       <Control Id="PathLabel" Type="Text" X="23" Y="165" Width="80" Height="16" Text="{\Label}Location" />
       <Control Id="Path" Type="Text" X="109" Y="165" Width="264" Height="16" NoPrefix="yes" Text="{\Body}[INSTALLFOLDER]" />
       <Control Id="Size" Type="Text" X="23" Y="187" Width="80" Height="16" Text="{\Label}Version" />

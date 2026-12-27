@@ -41,7 +41,7 @@ jobs:
             ./target/release/wispr-broke --check-settings
           fi
       - run: bash ../native/build-cleanup.sh
-      - name: Verify bundled transcription and cleanup
+      - name: Verify transcription and cleanup with external weights
         run: |
           if [[ "$(uname)" == Darwin ]]; then
             say -o speech.aiff "Please move our meeting to Friday afternoon."

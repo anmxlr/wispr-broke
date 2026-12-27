@@ -64,13 +64,6 @@ foreach ($relative in @('inventory.json','MPL-SOURCES.txt','README.txt') + @($in
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination))
     Copy-Item -LiteralPath (Join-Path $dependencyLicenses $relative) -Destination $destination
 }
-# Share only verified catalog files between builds, never a user's model directory.
-foreach ($folder in @('models','cleanup-models')) {
-    $cache = Join-Path $RepositoryRoot '.artifacts/bundle'
-    $modelPath = & (Join-Path $PSScriptRoot 'install-model.ps1') -DestinationDirectory $cache -Cleanup:($folder -eq 'cleanup-models')
-    $destination = [IO.Directory]::CreateDirectory((Join-Path $package $folder))
-    Copy-Item -LiteralPath $modelPath -Destination $destination.FullName
-}
 $checksums = Get-ChildItem -LiteralPath $package -File -Recurse | Sort-Object FullName | ForEach-Object {
     '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.FullName.Substring($package.Length + 1).Replace('\','/')
 }
