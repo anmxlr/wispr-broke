@@ -1,0 +1,1026 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Wispr Broke · Models Admin</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #111113;
+      --surface: #18181b;
+      --surface-2: #222226;
+      --border: #2e2e34;
+      --border-strong: #43434c;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --accent: #e4e4e7;
+      --accent-fg: #111113;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --danger: #f87171;
+      --danger-bg: rgba(248, 113, 113, 0.12);
+      --radius: 10px;
+      --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(17, 17, 19, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      color: var(--muted);
+    }
+    .badge.ok { color: var(--ok); border-color: rgba(52, 211, 153, 0.35); }
+    .badge.warn { color: var(--warn); border-color: rgba(251, 191, 36, 0.35); }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    main { max-width: 1180px; margin: 0 auto; padding: 20px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .auth-card { max-width: 520px; margin: 56px auto; }
+    h1 { font-size: 19px; margin: 0 0 6px; letter-spacing: -0.02em; }
+    h2 { font-size: 15px; margin: 0 0 8px; }
+    p.muted { color: var(--muted); margin: 0 0 12px; font-size: 13px; }
+    label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-weight: 500;
+    }
+    input, textarea, select {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 8px 10px;
+      font: inherit;
+      outline: none;
+    }
+    input:focus, textarea:focus, select:focus { border-color: var(--border-strong); }
+    textarea { min-height: 68px; resize: vertical; }
+    input[type="checkbox"] { width: auto; accent-color: var(--accent); }
+    button {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 7px;
+      padding: 7px 12px;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: opacity 0.12s, background 0.12s;
+    }
+    button:hover:not(:disabled) { background: #2c2c32; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+    button.primary:hover:not(:disabled) { opacity: 0.9; background: var(--accent); }
+    button.danger {
+      color: var(--danger);
+      border-color: rgba(248, 113, 113, 0.35);
+      background: var(--danger-bg);
+    }
+    .tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+    .tab {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      padding: 8px 14px;
+      border-radius: 8px;
+    }
+    .tab.active {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .search { max-width: 300px; }
+    .model-list { display: grid; gap: 10px; }
+    .model-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      display: grid;
+      gap: 10px;
+    }
+    .model-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .model-id {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+    @media (max-width: 720px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+    .meta {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .mono { font-family: var(--mono); font-size: 12px; }
+    .toast {
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      margin-bottom: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .toast.error { border-color: rgba(248, 113, 113, 0.45); color: var(--danger); background: var(--danger-bg); }
+    .toast.ok { border-color: rgba(52, 211, 153, 0.45); color: var(--ok); background: rgba(52, 211, 153, 0.08); }
+    .hidden { display: none !important; }
+    dialog {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 20px;
+      width: min(640px, 94vw);
+      max-height: 90vh;
+      overflow: auto;
+    }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.72); }
+    .dialog-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 16px;
+    }
+    .save-bar {
+      position: sticky;
+      bottom: 12px;
+      z-index: 15;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 16px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    .check-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--text);
+      margin: 0;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>Wispr Broke · Models Admin</span>
+      <span id="authBadge" class="badge">Locked</span>
+      <span id="dirtyBadge" class="badge warn hidden">Unsaved changes</span>
+    </div>
+    <div class="row">
+      <button id="reloadBtn" class="hidden" type="button">Reload from GitHub</button>
+      <button id="logoutBtn" class="hidden" type="button">Lock</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="statusBox" class="toast hidden"></div>
+
+    <section id="authView" class="card auth-card">
+      <h1>Private model catalog manager</h1>
+      <p class="muted">
+        Manage all 4 live catalogs directly on GitHub (<code>anmxlr/wispr-broke</code>).
+        Your token stays only in this browser and is never uploaded anywhere else.
+      </p>
+      <div style="display: grid; gap: 12px;">
+        <div class="grid-2">
+          <div>
+            <label for="repoInput">Repository</label>
+            <input id="repoInput" value="anmxlr/wispr-broke" />
+          </div>
+          <div>
+            <label for="branchInput">Branch</label>
+            <input id="branchInput" value="main" />
+          </div>
+        </div>
+        <div>
+          <label for="tokenInput">GitHub Fine-Grained PAT (<code>Contents: Read &amp; Write</code>)</label>
+          <input id="tokenInput" type="password" placeholder="github_pat_..." autocomplete="off" />
+        </div>
+        <label class="check-inline">
+          <input id="rememberInput" type="checkbox" />
+          Remember token in this browser (<code>localStorage</code>)
+        </label>
+        <div class="row" style="justify-content: flex-end; margin-top: 4px;">
+          <button id="previewBtn" type="button">Read-only preview</button>
+          <button id="connectBtn" class="primary" type="button">Unlock &amp; load catalogs</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="appView" class="hidden">
+      <div class="tabs" id="tabs"></div>
+
+      <div class="toolbar">
+        <div class="row" style="flex: 1;">
+          <input id="searchInput" class="search" type="search" placeholder="Search name, ID, description..." />
+          <span id="countLabel" class="muted" style="font-size: 13px;"></span>
+        </div>
+        <div class="row">
+          <button id="addBtn" class="primary" type="button">+ Add model</button>
+        </div>
+      </div>
+
+      <div id="modelList" class="model-list"></div>
+
+      <div id="saveBar" class="save-bar hidden">
+        <div style="flex: 1; min-width: 220px;">
+          <input id="commitMsg" placeholder="Commit message (e.g. Update model names and descriptions)" />
+        </div>
+        <div class="row">
+          <button id="discardBtn" type="button">Discard changes</button>
+          <button id="saveBtn" class="primary" type="button">Publish to GitHub</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="addDialog">
+    <h2 id="addDialogTitle">Add model</h2>
+    <p id="addDialogHint" class="muted"></p>
+    <form id="addForm" style="display: grid; gap: 10px;">
+      <div id="addFields" style="display: grid; gap: 10px;"></div>
+      <div id="addError" class="toast error hidden" style="margin: 4px 0 0;"></div>
+      <div class="dialog-actions">
+        <button id="addCancel" type="button">Cancel</button>
+        <button id="addSubmit" class="primary" type="submit">Add to list</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    const CATALOGS = {
+      speech: {
+        label: "Transcriber (GGUF)",
+        path: "models/dictation-catalog.json",
+        type: "gguf",
+        engine: "0.4.0",
+        protectedIds: new Set(["canary-180m-flash"]),
+      },
+      cleanup: {
+        label: "Cleanup (GGUF)",
+        path: "models/cleanup-catalog.json",
+        type: "gguf",
+        engine: "llama-server",
+        protectedIds: new Set(["lfm2.5-230m-cleanup"]),
+      },
+      hindi: {
+        label: "Hindi & Hinglish",
+        path: "models/hindi.json",
+        type: "hindi",
+        protectedIds: new Set(),
+      },
+      meetings: {
+        label: "Meetings (Speaker & Summary)",
+        path: "models/meetings.json",
+        type: "meetings",
+        protectedIds: new Set(),
+      },
+    };
+
+    const state = {
+      repo: "anmxlr/wispr-broke",
+      branch: "main",
+      token: "",
+      readOnly: true,
+      activeKey: "speech",
+      data: {},     // key -> parsed JSON
+      rawOrig: {},  // key -> serialized original JSON string
+      shas: {},     // key -> GitHub blob sha
+      dirty: {},    // key -> boolean
+      query: "",
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function showStatus(msg, kind = "") {
+      const box = $("statusBox");
+      if (!msg) { box.classList.add("hidden"); return; }
+      box.textContent = msg;
+      box.className = "toast" + (kind ? " " + kind : "");
+    }
+
+    function fmtSize(bytes) {
+      if (!bytes || bytes < 0) return "0 B";
+      const units = ["B", "KB", "MB", "GB"];
+      let n = bytes, i = 0;
+      while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+      return `${n.toFixed(i >= 2 ? 1 : 0)} ${units[i]}`;
+    }
+
+    function b64DecodeUtf8(b64) {
+      const bin = atob(b64.replace(/\s+/g, ""));
+      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+      return new TextDecoder().decode(bytes);
+    }
+
+    function b64EncodeUtf8(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      }
+      return btoa(bin);
+    }
+
+    function getList(key) {
+      const cat = CATALOGS[key];
+      const obj = state.data[key];
+      if (!obj) return [];
+      return cat.type === "gguf" ? obj.models : obj;
+    }
+
+    function markDirty(key) {
+      state.dirty[key] = JSON.stringify(state.data[key]) !== state.rawOrig[key];
+      updateSaveBar();
+    }
+
+    function updateSaveBar() {
+      const anyDirty = Object.values(state.dirty).some(Boolean);
+      $("dirtyBadge").classList.toggle("hidden", !anyDirty);
+      const isDirty = !!state.dirty[state.activeKey];
+      $("saveBar").classList.toggle("hidden", !isDirty || state.readOnly);
+      if (isDirty && !$("commitMsg").value.trim()) {
+        $("commitMsg").value = `Update ${state.activeKey} model catalog`;
+      }
+      renderTabs();
+    }
+
+    async function fetchCatalog(key) {
+      const meta = CATALOGS[key];
+      const headers = { Accept: "application/vnd.github+json" };
+      if (state.token) headers.Authorization = `Bearer ${state.token}`;
+      const apiUrl = `https://api.github.com/repos/${state.repo}/contents/${meta.path}?ref=${encodeURIComponent(state.branch)}&t=${Date.now()}`;
+      const res = await fetch(apiUrl, { headers });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`Failed to load ${meta.path}: ${res.status} ${text.slice(0, 180)}`);
+      }
+      const json = await res.json();
+      const text = b64DecodeUtf8(json.content);
+      const parsed = JSON.parse(text);
+      state.data[key] = parsed;
+      state.rawOrig[key] = JSON.stringify(parsed);
+      state.shas[key] = json.sha;
+      state.dirty[key] = false;
+    }
+
+    async function loadAll() {
+      showStatus("Loading all 4 model catalogs from GitHub...");
+      try {
+        await Promise.all(Object.keys(CATALOGS).map(fetchCatalog));
+        $("authView").classList.add("hidden");
+        $("appView").classList.remove("hidden");
+        $("reloadBtn").classList.remove("hidden");
+        $("logoutBtn").classList.remove("hidden");
+        const badge = $("authBadge");
+        if (state.readOnly) {
+          badge.textContent = "Read-only preview";
+          badge.className = "badge";
+          $("addBtn").classList.add("hidden");
+        } else {
+          badge.textContent = "Unlocked (write)";
+          badge.className = "badge ok";
+          $("addBtn").classList.remove("hidden");
+        }
+        showStatus("");
+        renderTabs();
+        renderList();
+        updateSaveBar();
+      } catch (err) {
+        showStatus(String(err.message || err), "error");
+      }
+    }
+
+    function renderTabs() {
+      const el = $("tabs");
+      el.innerHTML = "";
+      for (const [key, meta] of Object.entries(CATALOGS)) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "tab" + (key === state.activeKey ? " active" : "");
+        const count = getList(key).length;
+        const dot = state.dirty[key] ? " *" : "";
+        btn.textContent = `${meta.label} (${count})${dot}`;
+        btn.onclick = () => {
+          state.activeKey = key;
+          $("commitMsg").value = "";
+          renderTabs();
+          renderList();
+          updateSaveBar();
+        };
+        el.appendChild(btn);
+      }
+    }
+
+    function makeField(labelText, inputEl) {
+      const wrap = document.createElement("div");
+      const lbl = document.createElement("label");
+      lbl.textContent = labelText;
+      wrap.append(lbl, inputEl);
+      return wrap;
+    }
+
+    function renderList() {
+      const key = state.activeKey;
+      const meta = CATALOGS[key];
+      const list = getList(key);
+      const q = state.query.trim().toLowerCase();
+      const filtered = list
+        .map((item, idx) => ({ item, idx }))
+        .filter(({ item }) => {
+          if (!q) return true;
+          const hay = [item.id, item.name, item.description, item.engine, item.kind, item.repository, item.file]
+            .filter(Boolean).join(" ").toLowerCase();
+          return hay.includes(q);
+        });
+
+      $("countLabel").textContent = `${filtered.length} of ${list.length}`;
+      const container = $("modelList");
+      container.innerHTML = "";
+
+      for (const { item, idx } of filtered) {
+        const card = document.createElement("article");
+        card.className = "model-item";
+
+        const head = document.createElement("div");
+        head.className = "model-head";
+        const titleWrap = document.createElement("div");
+        const title = document.createElement("strong");
+        title.textContent = item.name || item.id;
+        const idEl = document.createElement("div");
+        idEl.className = "model-id";
+        idEl.textContent = `id: ${item.id}` + (item.repository ? ` · ${item.repository}` : "");
+        titleWrap.append(title, idEl);
+
+        const actions = document.createElement("div");
+        actions.className = "row";
+        if (!state.readOnly) {
+          const del = document.createElement("button");
+          del.type = "button";
+          del.className = "danger";
+          const isProtected = meta.protectedIds.has(item.id);
+          del.disabled = isProtected || list.length <= 1;
+          del.textContent = isProtected ? "Bundled" : "Delete";
+          del.title = isProtected ? "Bundled default models must stay in the catalog." : "Remove model from catalog";
+          del.onclick = () => {
+            if (!confirm(`Delete "${item.name}" (${item.id}) from ${meta.label}?`)) return;
+            list.splice(idx, 1);
+            markDirty(key);
+            renderList();
+          };
+          actions.appendChild(del);
+        }
+        head.append(titleWrap, actions);
+        card.appendChild(head);
+
+        const nameInput = document.createElement("input");
+        nameInput.value = item.name || "";
+        nameInput.disabled = state.readOnly;
+        nameInput.oninput = () => {
+          item.name = nameInput.value;
+          title.textContent = item.name || item.id;
+          markDirty(key);
+        };
+
+        if (meta.type === "gguf") {
+          const descInput = document.createElement("textarea");
+          descInput.value = item.description || "";
+          descInput.disabled = state.readOnly;
+          descInput.oninput = () => { item.description = descInput.value; markDirty(key); };
+
+          const row = document.createElement("div");
+          row.className = "grid-2";
+          row.append(makeField("Display name", nameInput));
+
+          const licInput = document.createElement("input");
+          licInput.value = item.license || "";
+          licInput.disabled = state.readOnly;
+          licInput.oninput = () => { item.license = licInput.value; markDirty(key); };
+          row.append(makeField("License", licInput));
+
+          const row2 = document.createElement("div");
+          row2.className = "grid-3";
+          if (key === "speech") {
+            const langInput = document.createElement("input");
+            langInput.value = (item.languages || []).join(", ");
+            langInput.disabled = state.readOnly;
+            langInput.oninput = () => {
+              item.languages = langInput.value.split(",").map((s) => s.trim()).filter(Boolean);
+              markDirty(key);
+            };
+            row2.append(makeField("Languages (comma-separated)", langInput));
+          } else {
+            const promptSel = document.createElement("select");
+            promptSel.disabled = state.readOnly;
+            for (const optVal of ["chatml", "legacy"]) {
+              const o = document.createElement("option");
+              o.value = optVal;
+              o.textContent = optVal;
+              o.selected = (item.promptFormat || "legacy") === optVal;
+              promptSel.appendChild(o);
+            }
+            promptSel.onchange = () => { item.promptFormat = promptSel.value; markDirty(key); };
+            row2.append(makeField("Prompt format", promptSel));
+          }
+
+          const quantInput = document.createElement("input");
+          quantInput.value = item.defaultQuant || "";
+          quantInput.disabled = state.readOnly;
+          quantInput.oninput = () => { item.defaultQuant = quantInput.value.trim(); markDirty(key); };
+          row2.append(makeField("Default quant", quantInput));
+
+          const recWrap = document.createElement("div");
+          recWrap.style.display = "flex";
+          recWrap.style.alignItems = "flex-end";
+          recWrap.style.paddingBottom = "8px";
+          const recLbl = document.createElement("label");
+          recLbl.className = "check-inline";
+          const recBox = document.createElement("input");
+          recBox.type = "checkbox";
+          recBox.checked = !!item.recommended;
+          recBox.disabled = state.readOnly;
+          recBox.onchange = () => { item.recommended = recBox.checked; markDirty(key); };
+          recLbl.append(recBox, document.createTextNode("Recommended"));
+          recWrap.append(recLbl);
+          row2.append(recWrap);
+
+          const metaRow = document.createElement("div");
+          metaRow.className = "meta";
+          const total = (item.files || []).length;
+          const defFile = (item.files || []).find((f) => f.quant === item.defaultQuant) || (item.files || [])[0];
+          metaRow.textContent = `${total} variant(s) · Default: ${defFile ? `${defFile.quant} (${fmtSize(defFile.size)})` : "none"} · rev: ${(item.revision || "").slice(0, 10)}`;
+
+          card.append(row, makeField("Description", descInput), row2, metaRow);
+        } else if (meta.type === "hindi") {
+          const descInput = document.createElement("textarea");
+          descInput.value = item.description || "";
+          descInput.disabled = state.readOnly;
+          descInput.oninput = () => { item.description = descInput.value; markDirty(key); };
+
+          const row = document.createElement("div");
+          row.className = "grid-3";
+          row.append(makeField("Display name", nameInput));
+
+          const engSel = document.createElement("select");
+          engSel.disabled = state.readOnly;
+          for (const e of ["transformers", "needle", "onnx", "sherpa"]) {
+            const o = document.createElement("option");
+            o.value = e; o.textContent = e; o.selected = item.engine === e;
+            engSel.appendChild(o);
+          }
+          engSel.onchange = () => { item.engine = engSel.value; markDirty(key); };
+          row.append(makeField("Engine", engSel));
+
+          const langInput = document.createElement("input");
+          langInput.value = (item.languages || []).join(", ");
+          langInput.disabled = state.readOnly;
+          langInput.oninput = () => {
+            item.languages = langInput.value.split(",").map((s) => s.trim()).filter(Boolean);
+            markDirty(key);
+          };
+          row.append(makeField("Languages", langInput));
+
+          const totalBytes = (item.files || []).reduce((sum, f) => sum + (f.size || 0), 0);
+          const metaRow = document.createElement("div");
+          metaRow.className = "meta";
+          metaRow.textContent = `${(item.files || []).length} file(s) · Total: ${fmtSize(totalBytes)} · rev: ${(item.revision || "").slice(0, 10)}`;
+
+          card.append(row, makeField("Description", descInput), metaRow);
+        } else if (meta.type === "meetings") {
+          const row = document.createElement("div");
+          row.className = "grid-2";
+          row.append(makeField("Display name", nameInput));
+
+          const kindSel = document.createElement("select");
+          kindSel.disabled = state.readOnly;
+          for (const k of ["speaker", "summary"]) {
+            const o = document.createElement("option");
+            o.value = k; o.textContent = k; o.selected = item.kind === k;
+            kindSel.appendChild(o);
+          }
+          kindSel.onchange = () => { item.kind = kindSel.value; markDirty(key); };
+          row.append(makeField("Kind", kindSel));
+
+          card.append(row);
+          if (item.kind === "summary") {
+            const sysInput = document.createElement("textarea");
+            sysInput.value = item.system ?? "";
+            sysInput.placeholder = "(Leave empty for prompt-free summarizer)";
+            sysInput.disabled = state.readOnly;
+            sysInput.oninput = () => {
+              item.system = sysInput.value.trim() ? sysInput.value : null;
+              markDirty(key);
+            };
+            card.append(makeField("System prompt (optional)", sysInput));
+          }
+          const metaRow = document.createElement("div");
+          metaRow.className = "meta mono";
+          metaRow.textContent = `${item.file} · ${fmtSize(item.size)} · sha256: ${(item.sha256 || "").slice(0, 16)}…`;
+          card.append(metaRow);
+        }
+
+        container.appendChild(card);
+      }
+    }
+
+    function parseHfLink(link) {
+      link = link.trim();
+      if (/^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+\/?$/.test(link)) {
+        link = "https://huggingface.co/" + link;
+      }
+      const u = new URL(link);
+      if (u.protocol !== "https:" || u.hostname !== "huggingface.co") {
+        throw new Error("Use a public https://huggingface.co/... URL or owner/repo.");
+      }
+      const parts = decodeURIComponent(u.pathname).replace(/^\/+|\/+$/g, "").split("/");
+      if (parts.length < 2) throw new Error("Invalid Hugging Face repository path.");
+      const repo = parts.slice(0, 2).join("/");
+      if (parts.length === 2) return { repo, ref: "main", file: null };
+      if (parts.length >= 5 && (parts[2] === "blob" || parts[2] === "resolve")) {
+        return { repo, ref: parts[3], file: parts.slice(4).join("/") };
+      }
+      throw new Error("Use owner/repo or a direct blob/resolve file link.");
+    }
+
+    async function fetchHfInfo(repo, ref) {
+      const res = await fetch(`https://huggingface.co/api/models/${repo}/revision/${encodeURIComponent(ref)}?blobs=true`);
+      if (!res.ok) throw new Error(`Hugging Face API returned ${res.status}.`);
+      const info = await res.json();
+      if (info.private || info.gated) throw new Error("Only public, ungated models are supported.");
+      if (!/^[0-9a-f]{40}$/.test(info.sha || "")) throw new Error("Missing 40-char commit revision from Hugging Face.");
+      return info;
+    }
+
+    function openAddDialog() {
+      const key = state.activeKey;
+      const meta = CATALOGS[key];
+      $("addDialogTitle").textContent = `Add model to ${meta.label}`;
+      $("addError").classList.add("hidden");
+      const fields = $("addFields");
+      fields.innerHTML = "";
+
+      if (meta.type === "gguf") {
+        $("addDialogHint").textContent = "Paste a public Hugging Face GGUF URL (or owner/repo if there is only one GGUF). Revision, byte size, and SHA-256 are pinned automatically.";
+        fields.innerHTML = `
+          <div><label>Hugging Face link or owner/repo *</label><input name="link" required placeholder="https://huggingface.co/owner/repo/blob/main/model_Q8_0.gguf" /></div>
+          <div class="grid-2">
+            <div><label>Display name</label><input name="name" placeholder="Optional" /></div>
+            <div><label>License</label><input name="license" placeholder="Auto-detected from model card" /></div>
+          </div>
+          <div><label>Description</label><textarea name="description" placeholder="Short description shown in Settings"></textarea></div>
+          ${key === "speech"
+            ? `<div><label>Languages (comma-separated codes) *</label><input name="languages" required placeholder="en,hi" /></div>`
+            : `<div><label>Prompt format</label><select name="promptFormat"><option value="chatml">chatml</option><option value="legacy">legacy</option></select></div>`
+          }
+        `;
+      } else if (meta.type === "hindi") {
+        $("addDialogHint").textContent = "Paste a public Hugging Face repo URL. All files and SHA-256 checksums from the repo root will be pinned automatically (excluding README/git files).";
+        fields.innerHTML = `
+          <div><label>Hugging Face repo URL or owner/repo *</label><input name="link" required placeholder="owner/repo" /></div>
+          <div class="grid-2">
+            <div><label>Model ID (slug) *</label><input name="id" required placeholder="my-hindi-model" /></div>
+            <div><label>Engine *</label><select name="engine"><option value="transformers">transformers</option><option value="needle">needle</option><option value="onnx">onnx</option><option value="sherpa">sherpa</option></select></div>
+          </div>
+          <div class="grid-2">
+            <div><label>Display name *</label><input name="name" required placeholder="My Hindi Model" /></div>
+            <div><label>Languages *</label><input name="languages" required value="hi, en" /></div>
+          </div>
+          <div><label>Description</label><textarea name="description" placeholder="Short description"></textarea></div>
+        `;
+      } else {
+        $("addDialogHint").textContent = "Enter the pinned .onnx (speaker) or .gguf (summary) download metadata. Allowed hosts: huggingface.co and github.com/k2-fsa/sherpa-onnx/releases/download/.";
+        fields.innerHTML = `
+          <div class="grid-2">
+            <div><label>Model ID (slug) *</label><input name="id" required placeholder="my-meeting-model" /></div>
+            <div><label>Kind *</label><select name="kind"><option value="speaker">speaker (.onnx)</option><option value="summary">summary (.gguf)</option></select></div>
+          </div>
+          <div><label>Display name *</label><input name="name" required placeholder="My Meeting Model" /></div>
+          <div><label>Download URL *</label><input name="url" required placeholder="https://huggingface.co/.../resolve/<40-hex>/model.gguf" /></div>
+          <div class="grid-2">
+            <div><label>Local filename *</label><input name="file" required placeholder="model.gguf" /></div>
+            <div><label>Exact byte size *</label><input name="size" type="number" min="1" required placeholder="2110829312" /></div>
+          </div>
+          <div><label>SHA-256 (64 hex chars) *</label><input name="sha256" required minlength="64" maxlength="64" placeholder="64-character hex digest" /></div>
+          <div><label>System prompt (summary only, optional)</label><textarea name="system" placeholder="Leave blank for prompt-free"></textarea></div>
+        `;
+      }
+
+      $("addDialog").showModal();
+    }
+
+    function validateBeforeSave(key) {
+      const meta = CATALOGS[key];
+      const list = getList(key);
+      if (!list.length) throw new Error("Catalog cannot be empty.");
+      const ids = new Set();
+      for (const m of list) {
+        if (!m.id || ids.has(m.id)) throw new Error(`Duplicate or empty model ID: "${m.id}"`);
+        ids.add(m.id);
+        if (!m.name || !m.name.trim() || m.name.length > 200) throw new Error(`Invalid name for "${m.id}".`);
+        if (meta.type === "gguf") {
+          if ((m.description || "").length > 2048) throw new Error(`Description too long for "${m.id}".`);
+          if (key === "speech" && !(m.languages || []).length) throw new Error(`"${m.id}" needs at least one language code.`);
+          if (!(m.files || []).some((f) => f.quant === m.defaultQuant)) {
+            throw new Error(`"${m.id}" defaultQuant "${m.defaultQuant}" does not match any file variant.`);
+          }
+        }
+        if (meta.type === "hindi") {
+          if (!/^[a-zA-Z0-9._-]{1,64}$/.test(m.id) || m.id.startsWith(".") || m.id.includes("..")) {
+            throw new Error(`Invalid Hindi model ID: "${m.id}".`);
+          }
+          if (!(m.languages || []).length) throw new Error(`"${m.id}" needs at least one language.`);
+          if (!/^[0-9a-f]{40}$/.test(m.revision || "")) throw new Error(`"${m.id}" needs a 40-char revision.`);
+        }
+        if (meta.type === "meetings") {
+          if (!["speaker", "summary"].includes(m.kind)) throw new Error(`Invalid kind for "${m.id}".`);
+          if (!/^[0-9a-f]{64}$/.test(m.sha256 || "")) throw new Error(`Invalid SHA-256 for "${m.id}".`);
+          if (!(m.file.endsWith(".onnx") || m.file.endsWith(".gguf"))) throw new Error(`"${m.id}" file must end in .onnx or .gguf.`);
+          if (!(m.url.startsWith("https://huggingface.co/") || m.url.startsWith("https://github.com/k2-fsa/sherpa-onnx/releases/download/"))) {
+            throw new Error(`Unsupported download host for "${m.id}".`);
+          }
+        }
+      }
+    }
+
+    async function publishActive() {
+      const key = state.activeKey;
+      const meta = CATALOGS[key];
+      const msg = $("commitMsg").value.trim() || `Update ${key} model catalog`;
+      try {
+        validateBeforeSave(key);
+        $("saveBtn").disabled = true;
+        showStatus(`Publishing ${meta.path} to ${state.repo}@${state.branch}...`);
+        const formatted = JSON.stringify(state.data[key], null, key === "speech" ? 0 : 2) + "\n";
+        const res = await fetch(`https://api.github.com/repos/${state.repo}/contents/${meta.path}`, {
+          method: "PUT",
+          headers: {
+            Accept: "application/vnd.github+json",
+            Authorization: `Bearer ${state.token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            message: msg,
+            content: b64EncodeUtf8(formatted),
+            sha: state.shas[key],
+            branch: state.branch,
+          }),
+        });
+        if (!res.ok) {
+          const text = await res.text();
+          throw new Error(`GitHub rejected save (${res.status}): ${text.slice(0, 220)}`);
+        }
+        const out = await res.json();
+        state.shas[key] = out.content.sha;
+        state.rawOrig[key] = JSON.stringify(state.data[key]);
+        state.dirty[key] = false;
+        $("commitMsg").value = "";
+        updateSaveBar();
+        showStatus(`Published ${meta.path} successfully! Desktop users can click Refresh list to pull the update.`, "ok");
+      } catch (err) {
+        showStatus(String(err.message || err), "error");
+      } finally {
+        $("saveBtn").disabled = false;
+      }
+    }
+
+    $("addForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const errBox = $("addError");
+      errBox.classList.add("hidden");
+      const key = state.activeKey;
+      const meta = CATALOGS[key];
+      const fd = new FormData(e.target);
+      const submitBtn = $("addSubmit");
+      submitBtn.disabled = true;
+      try {
+        const list = getList(key);
+        if (meta.type === "gguf") {
+          const { repo, ref, file } = parseHfLink(String(fd.get("link") || ""));
+          const info = await fetchHfInfo(repo, ref);
+          const choices = (info.siblings || []).filter((f) => f.rfilename.endsWith(".gguf") && (!file || f.rfilename === file));
+          if (choices.length !== 1) throw new Error("Choose a link pointing to one specific .gguf file.");
+          const item = choices[0];
+          const lfs = item.lfs || {};
+          const sha256 = lfs.sha256 || "";
+          const size = item.size || 0;
+          if (!/^[0-9a-f]{64}$/.test(sha256) || size <= 0) throw new Error("File is missing LFS SHA-256 or byte size.");
+          if (list.some((m) => (m.files || []).some((f) => f.sha256 === sha256))) {
+            throw new Error("These exact weights are already in this catalog.");
+          }
+          const match = item.rfilename.split("/").pop().match(/(?:^|[-_.])((?:IQ|Q)\d[A-Za-z0-9_]*|BF16|F16|F32)\.gguf$/i);
+          const quant = match ? match[1].toUpperCase() : "GGUF";
+          const slug = repo.split("/")[1].toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 64);
+          const id = `${slug}-${sha256.slice(0, 16)}`;
+          const entry = {
+            id,
+            repository: repo,
+            revision: info.sha,
+            name: String(fd.get("name") || "").trim() || repo.split("/")[1].replace(/_/g, " "),
+            description: String(fd.get("description") || "").trim(),
+            license: String(fd.get("license") || "").trim() || (info.cardData && typeof info.cardData.license === "string" ? info.cardData.license : "See model card"),
+            recommended: false,
+            defaultQuant: quant,
+            files: [{
+              quant,
+              filename: `wb-${id}.gguf`,
+              size,
+              sha256,
+              url: `https://huggingface.co/${repo}/resolve/${info.sha}/${item.rfilename}`,
+            }],
+          };
+          if (key === "speech") {
+            entry.languages = String(fd.get("languages") || "").split(",").map((s) => s.trim()).filter(Boolean);
+            if (!entry.languages.length) throw new Error("Provide at least one language code.");
+          } else {
+            entry.promptFormat = String(fd.get("promptFormat") || "chatml");
+          }
+          list.push(entry);
+        } else if (meta.type === "hindi") {
+          const { repo, ref } = parseHfLink(String(fd.get("link") || ""));
+          const id = String(fd.get("id") || "").trim();
+          if (list.some((m) => m.id === id)) throw new Error(`Model ID "${id}" already exists.`);
+          const info = await fetchHfInfo(repo, ref);
+          const files = (info.siblings || [])
+            .filter((f) => !f.rfilename.startsWith(".") && !f.rfilename.includes("/") && !/^README/i.test(f.rfilename) && !/^LICENSE/i.test(f.rfilename))
+            .map((f) => ({ filename: f.rfilename, size: f.size, sha256: (f.lfs && f.lfs.sha256) || "" }))
+            .filter((f) => f.size > 0 && /^[0-9a-f]{64}$/.test(f.sha256));
+          if (!files.length) throw new Error("No root-level files with SHA-256 checksums found in that repo.");
+          list.push({
+            id,
+            name: String(fd.get("name") || "").trim(),
+            description: String(fd.get("description") || "").trim(),
+            engine: String(fd.get("engine") || "transformers"),
+            repository: repo,
+            revision: info.sha,
+            files,
+            languages: String(fd.get("languages") || "").split(",").map((s) => s.trim()).filter(Boolean),
+          });
+        } else {
+          const id = String(fd.get("id") || "").trim();
+          if (list.some((m) => m.id === id)) throw new Error(`Model ID "${id}" already exists.`);
+          const kind = String(fd.get("kind") || "speaker");
+          const entry = {
+            id,
+            kind,
+            name: String(fd.get("name") || "").trim(),
+            file: String(fd.get("file") || "").trim(),
+            size: Number(fd.get("size")),
+            sha256: String(fd.get("sha256") || "").trim().toLowerCase(),
+            url: String(fd.get("url") || "").trim(),
+          };
+          if (kind === "summary") {
+            const sys = String(fd.get("system") || "").trim();
+            entry.system = sys ? sys : null;
+          }
+          list.push(entry);
+        }
+        $("addDialog").close();
+        markDirty(key);
+        renderList();
+      } catch (err) {
+        errBox.textContent = String(err.message || err);
+        errBox.classList.remove("hidden");
+      } finally {
+        submitBtn.disabled = false;
+      }
+    };
+
+    $("connectBtn").onclick = () => {
+      state.repo = $("repoInput").value.trim();
+      state.branch = $("branchInput").value.trim() || "main";
+      state.token = $("tokenInput").value.trim();
+      if (!state.token) {
+        showStatus("Enter a GitHub Fine-Grained PAT, or choose Read-only preview.", "error");
+        return;
+      }
+      state.readOnly = false;
+      if ($("rememberInput").checked) localStorage.setItem("wb_admin_pat", state.token);
+      else sessionStorage.setItem("wb_admin_pat", state.token);
+      void loadAll();
+    };
+
+    $("previewBtn").onclick = () => {
+      state.repo = $("repoInput").value.trim();
+      state.branch = $("branchInput").value.trim() || "main";
+      state.token = "";
+      state.readOnly = true;
+      void loadAll();
+    };
+
+    $("reloadBtn").onclick = () => void loadAll();
+    $("logoutBtn").onclick = () => {
+      state.token = "";
+      state.readOnly = true;
+      localStorage.removeItem("wb_admin_pat");
+      sessionStorage.removeItem("wb_admin_pat");
+      $("tokenInput").value = "";
+      $("appView").classList.add("hidden");
+      $("authView").classList.remove("hidden");
+      $("reloadBtn").classList.add("hidden");
+      $("logoutBtn").classList.add("hidden");
+      $("authBadge").textContent = "Locked";
+      $("authBadge").className = "badge";
+      $("dirtyBadge").classList.add("hidden");
+      showStatus("");
+    };
+
+    $("searchInput").oninput = (e) => { state.query = e.target.value; renderList(); };
+    $("addBtn").onclick = openAddDialog;
+    $("addCancel").onclick = () => $("addDialog").close();
+    $("saveBtn").onclick = () => void publishActive();
+    $("discardBtn").onclick = () => {
+      const key = state.activeKey;
+      state.data[key] = JSON.parse(state.rawOrig[key]);
+      state.dirty[key] = false;
+      $("commitMsg").value = "";
+      renderList();
+      updateSaveBar();
+    };
+
+    const saved = localStorage.getItem("wb_admin_pat") || sessionStorage.getItem("wb_admin_pat");
+    if (saved) {
+      $("tokenInput").value = saved;
+      $("rememberInput").checked = !!localStorage.getItem("wb_admin_pat");
+    }
+  </script>
+</body>
+</html>
