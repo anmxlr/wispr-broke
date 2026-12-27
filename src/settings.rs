@@ -43,6 +43,24 @@ pub struct Settings {
 }
 
 impl Settings {
+    pub fn needs_models(&self) -> bool {
+        if self.speech_path().is_file() || self.enhancer_model.is_file() {
+            return false;
+        }
+        #[cfg(windows)]
+        if crate::models::hindi::list(&self.root).is_ok_and(|list| {
+            list["items"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|item| item["path"].is_string()))
+        }) {
+            return false;
+        }
+        [Kind::Speech, Kind::Cleanup].into_iter().all(|kind| {
+            crate::models::Library::open(kind, &self.root, Path::new(""))
+                .is_ok_and(|library| library.installed().is_empty())
+        })
+    }
+
     pub fn load() -> Result<Self> {
         let root = crate::data_dir::root()?;
         let data: Value = match fs::read(root.join("settings.json")) {
@@ -64,7 +82,7 @@ impl Settings {
             .or_else(|| local.is_file().then(|| local.clone()))
             .or_else(|| bundled_model(Kind::Speech))
             .or_else(|| path("speechModel"))
-            .unwrap_or(local);
+            .unwrap_or_default();
         #[cfg(windows)]
         let managed = crate::models::runtime::installed(&root, "cpu")
             .or_else(|| crate::models::runtime::installed(&root, "gpu"));

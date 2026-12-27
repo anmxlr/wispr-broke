@@ -269,7 +269,7 @@ impl Default for Preferences {
             output_device: String::new(),
             volume: 70,
             start_hidden: true,
-            launch_on_startup: false,
+            launch_on_startup: true,
             show_tray_icon: true,
             overlay: OverlayMode::Live,
             notch_transparency: 0,

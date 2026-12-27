@@ -164,6 +164,11 @@ async fn settings_request(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, Arc<Backend>>,
 ) -> std::result::Result<Value, String> {
+    if action.starts_with("meeting_")
+        || (action == "refresh_catalog" && payload["kind"] == "meetings")
+    {
+        return Err("Meeting notes are coming soon.".into());
+    }
     let backend = Arc::clone(state.inner());
     if window.label() == "meeting-live" {
         if action == "meeting_popup_close" {
@@ -322,7 +327,11 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
                 .meetings
                 .request(settings, backend.speech.clone(), op, payload)
         }
-        "load" => Ok(snapshot(&settings)),
+        "load" => {
+            let mut value = snapshot(&settings);
+            value["needsModels"] = json!(settings.needs_models());
+            Ok(value)
+        }
         "resources" => Ok(resources()),
         #[cfg(windows)]
         "install_engine" => Ok(json!(models::runtime::install(
@@ -505,6 +514,21 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
             None,
         ),
         "refresh_catalog" => {
+            if payload["kind"].as_str() == Some("hindi") {
+                #[cfg(windows)]
+                {
+                    let count = models::hindi::refresh(&settings.root)?;
+                    return Ok(json!({"count": count}));
+                }
+                #[cfg(not(windows))]
+                {
+                    return Ok(json!({"count": 0}));
+                }
+            }
+            if payload["kind"].as_str() == Some("meetings") {
+                let count = meetings::models::refresh(&settings.root)?;
+                return Ok(json!({"count": count}));
+            }
             let kind = kind(&payload)?;
             let count = models::catalog::refresh(kind, &settings.root)?;
             Ok(json!({"count":count,"speechLanguages":models::speech_languages(&settings.root)}))
@@ -554,8 +578,10 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
         }
         #[cfg(windows)]
         "hindi_source" | "hindi_delete" | "hindi_install" => {
-            let model =
-                models::hindi::find(payload["id"].as_str().context("Select a Hindi model.")?)?;
+            let model = models::hindi::find(
+                &settings.root,
+                payload["id"].as_str().context("Select a Hindi model.")?,
+            )?;
             if action == "hindi_source" {
                 integration::open(HWND(owner as *mut _), &model.source())?;
             } else {

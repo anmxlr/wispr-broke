@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const snapshot = {
+      needsModels: false,
       platform:
         new URL(location.href).searchParams.get("platform") ?? "windows",
       speechLanguages: ["en", "fr", "hi", "de", "ta"],
@@ -81,6 +82,37 @@ test.beforeEach(async ({ page }) => {
           available: 6 * 2 ** 30,
           gpu: { name: "Test GPU", capacity: 4 * 2 ** 30 },
         };
+      if (snapshot.needsModels && action === "models") {
+        const speech = data.kind === "speech";
+        return {
+          installed: [],
+          catalog: [
+            {
+              index: 0,
+              model: {
+                id: speech
+                  ? "parakeet-unified-en-0.6b"
+                  : "wisprbroke-qwen3-0-6b-15dae81baf618ee4",
+                name: speech
+                  ? "Parakeet Unified English 0.6B"
+                  : "wisprbroke-Qwen3-0.6B",
+              },
+              variants: [
+                { quant: "F16" },
+                { quant: "Q8_0", size: 730000000, sha256: "test" },
+              ],
+            },
+          ],
+        };
+      }
+      if (
+        snapshot.needsModels &&
+        action === "download_start" &&
+        data.variant !== 1
+      )
+        throw Error("Wrong quantization");
+      if (snapshot.needsModels && action === "download_poll")
+        return { complete: true, path: data.kind + ".gguf" };
       if (action === "load") return snapshot;
       if (action === "install_engine")
         return "C:\\runtime\\" + data.backend + "\\llama-server.exe";
@@ -1360,6 +1392,16 @@ test("long device menus filter without changing the saved selection until confir
   await expect(filter).toHaveValue("");
 });
 
+test("Meetings opens the coming soon screen", async ({ page }) => {
+  await page.getByRole("button", { name: "Meetings", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Coming soon" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Start recording" }),
+  ).toHaveCount(0);
+});
+
 test("import pasted or saved transcripts and generate notes without a speech model", async ({
   page,
 }) => {
@@ -1372,8 +1414,9 @@ test("import pasted or saved transcripts and generate notes without a speech mod
       }),
     ),
   );
-  await page.reload();
+  await page.goto("/?previewMeetings");
   await page.evaluate(() => {
+    history.replaceState(null, "", "/?previewMeetings");
     const original = window.__WISPR_BROKE_TEST_API__!;
     const id = "1797909900000";
     const status = {
@@ -1510,6 +1553,7 @@ test("import pasted or saved transcripts and generate notes without a speech mod
 
 test("save a transcript for later without the summarizer", async ({ page }) => {
   await page.evaluate(() => {
+    history.replaceState(null, "", "/?previewMeetings");
     const original = window.__WISPR_BROKE_TEST_API__!;
     let text = "";
     window.__WISPR_BROKE_TEST_API__ = async (action, payload) => {
@@ -1572,6 +1616,7 @@ test("meeting models, floating transcript, recording controls and name review", 
   page,
 }) => {
   await page.evaluate(() => {
+    history.replaceState(null, "", "/?previewMeetings");
     const original = window.__WISPR_BROKE_TEST_API__!;
     const id = "1797909900000";
     const models = [
@@ -1745,4 +1790,29 @@ test("meeting models, floating transcript, recording controls and name review", 
   await expect(button("Remove audio")).toHaveCount(0);
   await button("All meetings").click();
   await expect(page.getByText("Product design")).toBeVisible();
+});
+
+test("empty model library offers both recommended downloads and selects each result", async ({
+  page,
+}) => {
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "test-settings",
+      JSON.stringify({ needsModels: true, speechModel: "", enhancerModel: "" }),
+    ),
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Download both" }).click();
+  await expect(page.getByText("Selected", { exact: true })).toHaveCount(2);
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        JSON.parse(localStorage.getItem("test-settings") || "{}"),
+      ),
+    )
+    .toMatchObject({
+      speechModel: "speech.gguf",
+      enhancerModel: "cleanup.gguf",
+    });
 });

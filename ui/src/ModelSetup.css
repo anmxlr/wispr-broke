@@ -1,0 +1,73 @@
+.model-setup {
+  width: min(540px, 92vw);
+  margin: auto;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  padding: 26px;
+  border-radius: 20px;
+  box-shadow: 0 18px 60px #0003;
+}
+.model-setup::backdrop {
+  background: #0009;
+}
+.model-setup h2,
+.meeting-soon h2 {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: -0.03em;
+}
+.model-setup p,
+.meeting-soon p {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+  margin: 8px 0 18px;
+}
+.setup-choice,
+.setup-actions,
+.setup-choice span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.setup-choice {
+  padding: 18px 0;
+  border-top: 1px solid var(--border);
+}
+.setup-choice div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.setup-choice p {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+.setup-choice span {
+  gap: 5px;
+  font-size: 13px;
+}
+.setup-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.setup-actions button:first-child {
+  margin-right: auto;
+}
+.setup-actions .setup-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.setup-actions .setup-primary:hover {
+  background: var(--accent-hover);
+}
+.meeting-soon {
+  display: grid;
+  justify-items: center;
+  padding: 60px 20px;
+  text-align: center;
+  gap: 14px;
+}

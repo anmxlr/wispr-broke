@@ -131,7 +131,10 @@ impl App {
             let changed = next.speech_path() != self.settings.speech_path();
             if changed || policy != prior {
                 self.service.configure(policy.speech_seconds, changed);
-                if policy.preload_speech && (changed || !prior.preload_speech) {
+                if next.speech_path().is_file()
+                    && policy.preload_speech
+                    && (changed || !prior.preload_speech)
+                {
                     self.service
                         .warm(self.dir.join("wispr-broke-stt-worker"), next.speech_path());
                 }
@@ -469,13 +472,17 @@ fn main() -> eframe::Result {
             .to_owned();
         let mut worker = engine::Engine::start(&dir.join("wispr-broke-stt-worker"))
             .expect("start bundled worker");
-        worker.load(&model_path(&dir)).expect("load bundled model");
+        let fixture = std::env::var_os("WISPR_SMOKE_MODELS")
+            .map(PathBuf::from)
+            .map(|root| root.join("model.gguf"))
+            .unwrap_or_else(|| model_path(&dir));
+        worker.load(&fixture).expect("load test model");
         worker
             .run(&vec![0.0; audio::RATE])
             .expect("decode one second of silence");
         let cleaned = cleanup::clean(
             &dir,
-            &model_path(&dir).with_file_name("cleanup.gguf"),
+            &fixture.with_file_name("cleanup.gguf"),
             "um please move the meeting to friday",
         )
         .expect("offline cleanup");
@@ -513,7 +520,7 @@ fn main() -> eframe::Result {
             let service = engine::Service::start()?;
             let policy = settings.preferences.model_policy();
             service.configure(policy.speech_seconds, false);
-            if policy.preload_speech {
+            if policy.preload_speech && settings.speech_path().is_file() {
                 service.warm(dir.join("wispr-broke-stt-worker"), settings.speech_path());
             }
             let mut app = App {
@@ -541,6 +548,15 @@ fn main() -> eframe::Result {
                 original: None,
             };
             app.bind();
+            if app.settings.needs_models() {
+                match std::process::Command::new(app.dir.join("wispr-broke"))
+                    .arg("--settings")
+                    .spawn()
+                {
+                    Ok(child) => app.settings_window = Some(child),
+                    Err(error) => app.status = error.to_string(),
+                }
+            }
             Ok(Box::new(app))
         }),
     )

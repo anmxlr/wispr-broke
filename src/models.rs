@@ -279,6 +279,12 @@ impl Library {
         } = catalog::load(kind, root);
         for model in &mut models {
             normalize_languages(&mut model.languages);
+            if matches!(
+                model.id.as_str(),
+                "parakeet-unified-en-0.6b" | "wisprbroke-qwen3-0-6b-15dae81baf618ee4"
+            ) {
+                model.recommended = true;
+            }
         }
         models.sort_by_key(|model| (!model.recommended, model.name.to_lowercase()));
         let directory = kind.folder(root);
@@ -546,7 +552,7 @@ impl Drop for Download {
     }
 }
 
-fn curl() -> Result<Command> {
+pub(crate) fn curl() -> Result<Command> {
     #[cfg(windows)]
     {
         let path =
@@ -681,7 +687,22 @@ mod tests {
     }
 
     #[test]
-    fn first_run_manifest_matches_the_catalog_and_default_settings() {
+    fn setup_recommendations_have_downloadable_q8_variants() {
+        for (kind, id) in [
+            (Kind::Speech, "parakeet-unified-en-0.6b"),
+            (Kind::Cleanup, "wisprbroke-qwen3-0-6b-15dae81baf618ee4"),
+        ] {
+            let library = Library::open(kind, &env::temp_dir(), Path::new("")).unwrap();
+            let model = library.catalog.iter().find(|m| m.id == id).unwrap();
+            assert!(model.recommended);
+            let file = model.files.iter().find(|f| f.quant == "Q8_0").unwrap();
+            assert!(file.size > 0 && file.sha256.len() == 64);
+            assert!(model.url(file).starts_with("https://huggingface.co/"));
+        }
+    }
+
+    #[test]
+    fn legacy_manifest_matches_the_catalog_and_default_settings() {
         let manifest: serde_json::Value =
             serde_json::from_str(include_str!("../models/default.json")).unwrap();
         let library = Library::open(Kind::Speech, &env::temp_dir(), Path::new("")).unwrap();

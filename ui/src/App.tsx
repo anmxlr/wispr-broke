@@ -1,3 +1,4 @@
+import { ModelSetup } from "./ModelSetup";
 import { Meetings } from "./Meetings";
 import { UsersRound } from "lucide-react";
 import {
@@ -131,8 +132,7 @@ function NotchArtwork() {
 }
 
 const pageDescriptions = {
-  Meetings:
-    "Record a meeting or import a transcript to generate notes on this device.",
+  Meetings: "Private meeting notes on your device.",
   Preferences: "Choose your languages, microphone and audio feedback.",
   Shortcuts: "Record a key combination for each action.",
   Appearance: "Choose a theme and preview your display settings.",
@@ -385,6 +385,7 @@ export default function App() {
   const updates = useUpdates(() => autosave.current!.flush());
   const [installing, setInstalling] = useState<"cpu" | "gpu" | null>(null);
   const [modelTab, setModelTab] = useState<ModelKind>("speech");
+  const [setupDismissed, dismissSetup] = useState(false);
   const [meeting, setMeeting] = useState(false);
   const [page, setPage] = useState<Page>("Preferences");
   const [devices, setDevices] = useState<Devices>({ inputs: [], outputs: [] });
@@ -606,17 +607,25 @@ export default function App() {
   let content: ReactNode;
   switch (page) {
     case "Meetings":
-      content = (
-        <Meetings
-          draft={draft}
-          devices={devices}
-          active={setMeeting}
-          goModels={() => {
-            setModelTab("cleanup");
-            changePage("Models");
-          }}
-        />
-      );
+      content =
+        import.meta.env.DEV &&
+        new URLSearchParams(location.search).has("previewMeetings") ? (
+          <Meetings
+            draft={draft}
+            devices={devices}
+            active={setMeeting}
+            goModels={() => {
+              setModelTab("cleanup");
+              changePage("Models");
+            }}
+          />
+        ) : (
+          <div className="panel meeting-soon">
+            <UsersRound size={32} />
+            <h2>Coming soon</h2>
+            <p>Record, transcribe and summarize meetings on your device.</p>
+          </div>
+        );
       break;
     case "Preferences": {
       const microphone =
@@ -1321,6 +1330,23 @@ export default function App() {
           </div>
           <CreatorLink onOpen={() => openLocation("creator")} />
         </footer>
+        {draft.needsModels && !setupDismissed && (
+          <ModelSetup
+            needsEngine={windows && !draft.llamaServer}
+            close={() => dismissSetup(true)}
+            select={(kind, path) =>
+              selectPath(
+                kind === "speech" ? "speechModel" : "enhancerModel",
+                path,
+              )
+            }
+            browse={(kind) => {
+              dismissSetup(true);
+              setModelTab(kind);
+              changePage("Models");
+            }}
+          />
+        )}
       </div>
     </Tooltip.Provider>
   );
@@ -1936,10 +1962,23 @@ function ModelSection({
         "refresh_catalog",
         { kind },
       );
+      let hindiNote = "";
+      if (kind === "speech") {
+        try {
+          const hindiResult = await api<{ count: number }>("refresh_catalog", {
+            kind: "hindi",
+          });
+          if (hindiResult.count > 0) {
+            hindiNote = ` (${hindiResult.count} Hindi)`;
+          }
+        } catch (error) {
+          report(error);
+        }
+      }
       setVariants({});
       onLanguages?.(result.speechLanguages);
       notify(
-        `${result.count} ${kind === "speech" ? "transcription" : "cleanup"} models in the latest catalog.`,
+        `${result.count} ${kind === "speech" ? "transcription" : "cleanup"} models${hindiNote} in the latest catalog.`,
       );
       await reload();
     } catch (error) {
@@ -2154,7 +2193,16 @@ function ModelSection({
                   className="model-description"
                   onClick={() => onSelect(item.path)}
                 >
-                  <strong>{item.label}</strong>
+                  <div className="model-name">
+                    <strong>{item.label}</strong>
+                    {library.catalog.some(
+                      (entry) =>
+                        entry.model.recommended &&
+                        entry.variants.some(
+                          (file) => file.path && samePath(file.path, item.path),
+                        ),
+                    ) && <span className="badge">Recommended</span>}
+                  </div>
                   <span className="path" title={item.path}>
                     {item.path}
                   </span>
@@ -2400,7 +2448,7 @@ function ModelSection({
                   <div className="model-description">
                     <div className="model-name">
                       <strong>{item.model.name}</strong>
-                      {item.model.recommended && !large && (
+                      {item.model.recommended && (
                         <span className="badge">Recommended</span>
                       )}
                     </div>

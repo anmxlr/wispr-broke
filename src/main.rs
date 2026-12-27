@@ -320,7 +320,9 @@ impl App {
             logging::error(&format!("Migrate startup entry: {error:#}"));
         }
         app.configure_engines(None);
-        if open_settings || (!hidden && !app.settings.preferences.start_hidden) {
+        if open_settings
+            || (!hidden && (!app.settings.preferences.start_hidden || app.settings.needs_models()))
+        {
             app.open_settings();
         }
         let mut message = MSG::default();
@@ -628,7 +630,9 @@ impl App {
         let speech_changed = previous.is_none_or(|s| s.speech_path() != model);
         if speech_changed || prior != Some(policy) {
             self.speech.configure(policy.speech_seconds, speech_changed);
-            if policy.preload_speech && (speech_changed || prior.is_some_and(|p| !p.preload_speech))
+            if model.is_file()
+                && policy.preload_speech
+                && (speech_changed || prior.is_some_and(|p| !p.preload_speech))
             {
                 self.speech.warm(self.assets.worker.clone(), model);
             }
