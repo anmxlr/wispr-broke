@@ -28,6 +28,8 @@ requires no account, and works offline once the models and runtimes are installe
 | macOS, Apple Silicon | [Mac ZIP](https://github.com/anmxlr/wispr-broke/releases/download/desktop-v0.1.6/wispr-broke-macos-arm64.zip) | Offline dictation and 230M cleanup in a transcript window. The app is ad hoc signed and has no Apple notarization. |
 | Linux, Ubuntu 24.04 x64 | [Linux archive](https://github.com/anmxlr/wispr-broke/releases/download/desktop-v0.1.8/wispr-broke-linux-x64.tar.gz) | Offline dictation and 230M cleanup in a transcript window. Use X11 for global shortcuts. |
 
+**Building from source?** New builds ship without weights. If your model library is empty, the app offers Parakeet Unified English 0.6B (Q8_0) for dictation and wisprbroke-Qwen3-0.6B for cleanup. Download either or both, or choose alternatives under **Models**. Once installed, models run offline.
+
 **Snippets** are included in Windows v0.1.1 and later.
 
 The Windows release is unsigned. Compare each file with its SHA-256 sidecar
@@ -67,19 +69,7 @@ on your hardware and the model you choose.
 
 ## Local meeting notes
 
-The current source build adds **Settings > Meetings**. Record your microphone and
-meeting audio separately, or import a WAV. Follow speaker-labelled turns in
-Settings or an optional floating window. Review voice samples, correct individual
-turns and generate local notes with Liquid LFM2 Transcript. The speaker models
-and optional summarizer download separately.
-
-Already have a transcript? Choose **Meetings > Import transcript** to paste text
-or open a TXT, Markdown, VTT or SRT file. **Generate notes** saves the transcript
-and summarizes it locally without recording audio or installing a speaker model.
-
-Meeting recordings are kept independently of the dictation history limit.
-Read [setup, platform requirements and speaker review](docs/MEETINGS.md) before
-your first call.
+**Coming soon.** Meeting notes are unavailable in this build.
 
 ## Performance profiles
 
@@ -348,5 +338,4 @@ using [SECURITY.md](SECURITY.md), without posting private recordings or credenti
 App source: [MIT](LICENSE). Preserve [upstream notices](THIRD_PARTY_NOTICES.md).
 Dependencies, models, and separately installed runtimes retain their own licenses.
 See [licensing and provenance](docs/LICENSING.md) for details. Model weights are
-excluded from source control. New Windows packages include Canary 180M Flash
-and Wispr Broke Cleanup 230M. Cleanup requires llama-server.
+excluded from source control. New builds ship without model weights. Windows cleanup requires llama-server.

@@ -1,8 +1,9 @@
-# Wispr Broke 0.1.8 for macOS and Linux
+# Wispr Broke for macOS and Linux
 
-Both downloads include Canary 180M Flash for dictation and Wispr Broke 230M
-for local cleanup. Both run offline on CPU. No account or separate engine
-download is required. This edition uses a compact transcript window. Choose **Settings** in that window to manage models, shortcuts, languages,
+The app ships without model weights. On first launch, download Parakeet Unified
+English 0.6B (Q8_0) for speech and optionally wisprbroke-Qwen3-0.6B for cleanup,
+or choose alternatives in Models. Both run offline on CPU after setup.
+This edition uses a compact transcript window. Choose **Settings** in that window to manage models, shortcuts, languages,
 microphone input, custom words, snippets and recording history. Changes save
 automatically and apply between recordings. History starts disabled. Set a
 positive history limit in Advanced to retain audio and transcripts locally.

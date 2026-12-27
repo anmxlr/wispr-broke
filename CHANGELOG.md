@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.9 (2026-12-28)
+
+- Smaller installers for all platforms. Model weights download separately on first use.
+- Choose Parakeet Unified English 0.6B Q8_0 for speech, wisprbroke-Qwen3-0.6B Q8_0 for cleanup, or both. Look for Recommended in Models.
+- New Windows installations enable Start hidden, Launch on startup and Show tray icon by default. Existing preferences are preserved.
+- Windows setup has a new look. Windows cleanup still requires llama.cpp under Models > Cleanup.
+- The Meetings tab previews an upcoming feature. Recording and summarization are unavailable in this release.
+
 ## 0.1.8 (2026-12-24)
 
 - Search the new Settings sidebar with Ctrl+K and open dedicated Shortcuts, Dictionary, Appearance and Performance pages.

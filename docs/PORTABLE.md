@@ -5,8 +5,8 @@
 2. Use Windows 10/11 x64 with an AVX2-capable CPU and the Microsoft Edge WebView2
    Runtime. This release does not support ARM64 or CPUs without AVX2.
 3. Run `wispr-broke.exe --settings`, or open Settings from its tray icon.
-4. Canary 180M Flash is ready for dictation. Choose alternatives in **Models**.
-5. Wispr Broke Cleanup 230M is included. For cleanup, open **Models > Cleanup** and choose **Download CPU** or **Download GPU** (Vulkan). You can also browse for an existing llama-server.exe.
+4. No model weights are included. On first launch, download Parakeet Unified English 0.6B (Q8_0) for speech and optionally wisprbroke-Qwen3-0.6B for cleanup. Choose alternatives in **Models**.
+5. For cleanup, open **Models > Cleanup** and choose **Download CPU** or **Download GPU** (Vulkan). You can also browse for an existing llama-server.exe.
 6. Settings save automatically. Shortcuts work while Settings is open except
    while you record a new binding.
 
