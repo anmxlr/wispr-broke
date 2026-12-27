@@ -15,14 +15,85 @@ pub struct Entry {
     files: Vec<Variant>,
 }
 
-fn entries() -> Result<Vec<Entry>> {
-    Ok(serde_json::from_str(include_str!(
-        "../../models/hindi.json"
-    ))?)
+const MANIFEST: &str = "hindi.json";
+const LIMIT: usize = 2 * 1024 * 1024;
+const ALLOWED_ENGINES: &[&str] = &["needle", "sherpa", "onnx", "transformers"];
+
+fn cache(root: &Path) -> PathBuf {
+    root.join("catalogs").join(MANIFEST)
 }
 
-pub fn find(id: &str) -> Result<Entry> {
-    entries()?
+fn parse(bytes: &[u8]) -> Result<Vec<Entry>> {
+    ensure!(bytes.len() <= LIMIT, "Hindi model list too large.");
+    let list: Vec<Entry> = serde_json::from_slice(bytes).context("Invalid Hindi model list.")?;
+    ensure!(
+        (1..=128).contains(&list.len()),
+        "Invalid Hindi model count."
+    );
+    let mut ids = std::collections::HashSet::new();
+    for model in &list {
+        ensure!(
+            ids.insert(&model.id)
+                && catalog::is_safe_id(&model.id)
+                && !model.name.trim().is_empty()
+                && model.name.len() <= 200
+                && model.description.len() <= 2048
+                && ALLOWED_ENGINES.contains(&model.engine.as_str()),
+            "Invalid or duplicate Hindi model entry."
+        );
+        ensure!(
+            !model.languages.is_empty()
+                && model.languages.iter().all(|s| !s.is_empty()
+                    && s.len() <= 24
+                    && s.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-')),
+            "Invalid Hindi model languages."
+        );
+        let mut parts = model.repository.split('/');
+        let (Some(owner), Some(repo), None) = (parts.next(), parts.next(), parts.next()) else {
+            bail!("Invalid Hugging Face repository.");
+        };
+        ensure!(
+            catalog::is_safe_segment(owner)
+                && catalog::is_safe_segment(repo)
+                && model.revision.len() == 40
+                && model.revision.bytes().all(|c| c.is_ascii_hexdigit()),
+            "Invalid Hindi model source or revision."
+        );
+        ensure!(
+            !model.files.is_empty() && model.files.len() <= 128,
+            "Invalid Hindi model files."
+        );
+        for file in &model.files {
+            ensure!(
+                catalog::is_safe_segment(&file.filename)
+                    && (1..=128 * 1024 * 1024 * 1024).contains(&file.size)
+                    && file.sha256.len() == 64
+                    && file.sha256.bytes().all(|c| c.is_ascii_hexdigit()),
+                "Invalid Hindi model file entry."
+            );
+        }
+    }
+    Ok(list)
+}
+
+fn entries(root: &Path) -> Vec<Entry> {
+    if let Ok(bytes) = fs::read(cache(root))
+        && let Ok(list) = parse(&bytes)
+    {
+        return list;
+    }
+    serde_json::from_str(include_str!("../../models/hindi.json")).expect("embedded Hindi catalog")
+}
+
+pub fn refresh(root: &Path) -> Result<usize> {
+    let bytes = catalog::fetch_manifest(MANIFEST)?;
+    let list = parse(&bytes)?;
+    catalog::write_cache(&cache(root), &bytes)?;
+    Ok(list.len())
+}
+
+pub fn find(root: &Path, id: &str) -> Result<Entry> {
+    entries(root)
         .into_iter()
         .find(|m| m.id == id)
         .context("Unknown Hindi model.")
@@ -242,7 +313,7 @@ fn run(command: &mut Command, cancel: &AtomicBool) -> Result<()> {
 }
 
 pub fn list(root: &Path) -> Result<Value> {
-    let rows = entries()?
+    let rows = entries(root)
         .into_iter()
         .map(|m| {
             json!({
@@ -255,7 +326,7 @@ pub fn list(root: &Path) -> Result<Value> {
 }
 
 pub fn selected(root: &Path, path: &Path) -> Result<Entry> {
-    entries()?
+    entries(root)
         .into_iter()
         .find(|m| same_path(&m.marker(root), path) && m.ready(root))
         .context("Reinstall the Hindi model from Settings.")
@@ -272,9 +343,9 @@ mod tests {
 
     #[test]
     fn catalog_is_pinned_and_hindi_selection_requires_complete_files() {
-        let catalog = entries().unwrap();
-        assert_eq!(catalog.len(), 7);
         let root = env::temp_dir().join(format!("hindi-test-{}", std::process::id()));
+        let catalog = entries(&root);
+        assert_eq!(catalog.len(), 7);
         for m in catalog {
             assert_eq!(m.revision.len(), 40);
             assert!(!m.files.is_empty());
@@ -285,7 +356,8 @@ mod tests {
             }
             assert!(selected(&root, &m.marker(&root)).is_err());
         }
-        assert!(find("../other").is_err());
+        assert!(find(&root, "../other").is_err());
+        assert!(parse(include_bytes!("../../models/hindi.json")).is_ok());
     }
 
     #[test]
@@ -296,7 +368,7 @@ mod tests {
             root.starts_with(Path::new(env!("CARGO_MANIFEST_DIR")).join(".artifacts")),
             "Use an isolated test profile"
         );
-        let model = find(&env::var("TEST_HINDI_MODEL")?)?;
+        let model = find(&root, &env::var("TEST_HINDI_MODEL")?)?;
         let path = model.marker(&root);
         if !model.ready(&root) {
             let task = model.download(&root)?;

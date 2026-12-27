@@ -22,16 +22,73 @@ pub struct Model {
     pub system: Option<String>,
 }
 
+const MANIFEST: &str = "meetings.json";
+const LIMIT: usize = 2 * 1024 * 1024;
 const SEG: &str = "segmentation.tar.bz2";
 const SEG_HASH: &str = "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488";
 const SEG_SIZE: u64 = 6958444;
 
-fn catalog() -> Vec<Model> {
+fn cache(app_root: &Path) -> PathBuf {
+    app_root.join("catalogs").join(MANIFEST)
+}
+
+fn allowed_url(url: &str) -> bool {
+    url.starts_with("https://huggingface.co/")
+        || url.starts_with("https://github.com/k2-fsa/sherpa-onnx/releases/download/")
+}
+
+fn parse(bytes: &[u8]) -> Result<Vec<Model>> {
+    ensure!(bytes.len() <= LIMIT, "Meeting model list too large.");
+    let list: Vec<Model> = serde_json::from_slice(bytes).context("Invalid meeting model list.")?;
+    ensure!(
+        (1..=64).contains(&list.len()),
+        "Invalid meeting model count."
+    );
+    let mut ids = std::collections::HashSet::new();
+    let mut files = std::collections::HashSet::new();
+    for model in &list {
+        ensure!(
+            ids.insert(&model.id)
+                && crate::models::catalog::is_safe_id(&model.id)
+                && matches!(model.kind.as_str(), "speaker" | "summary")
+                && !model.name.trim().is_empty()
+                && model.name.len() <= 200
+                && model.system.as_ref().is_none_or(|s| s.len() <= 4096),
+            "Invalid or duplicate meeting model entry."
+        );
+        ensure!(
+            files.insert(model.file.to_ascii_lowercase())
+                && crate::models::catalog::is_safe_segment(&model.file)
+                && (model.file.ends_with(".onnx") || model.file.ends_with(".gguf"))
+                && (1..=128 * 1024 * 1024 * 1024).contains(&model.size)
+                && model.sha256.len() == 64
+                && model.sha256.bytes().all(|c| c.is_ascii_hexdigit())
+                && allowed_url(&model.url),
+            "Invalid meeting model file, checksum, or URL."
+        );
+    }
+    Ok(list)
+}
+
+fn catalog(app_root: &Path) -> Vec<Model> {
+    if let Ok(bytes) = fs::read(cache(app_root))
+        && let Ok(list) = parse(&bytes)
+    {
+        return list;
+    }
     serde_json::from_str(include_str!("../../models/meetings.json"))
         .expect("embedded meeting catalog")
 }
-pub fn find(id: &str) -> Result<Model> {
-    catalog()
+
+pub fn refresh(app_root: &Path) -> Result<usize> {
+    let bytes = crate::models::catalog::fetch_manifest(MANIFEST)?;
+    let list = parse(&bytes)?;
+    crate::models::catalog::write_cache(&cache(app_root), &bytes)?;
+    Ok(list.len())
+}
+
+pub fn find(app_root: &Path, id: &str) -> Result<Model> {
+    catalog(app_root)
         .into_iter()
         .find(|m| m.id == id)
         .context("Unknown meeting model.")
@@ -56,8 +113,8 @@ impl Model {
                     && root.join("runtime-2/ready").is_file()))
     }
 }
-pub fn list(root: &Path) -> Vec<Value> {
-    catalog().iter().map(|m|json!({"id":m.id,"kind":m.kind,"name":m.name,"size":m.size,
+pub fn list(app_root: &Path, root: &Path) -> Vec<Value> {
+    catalog(app_root).iter().map(|m|json!({"id":m.id,"kind":m.kind,"name":m.name,"size":m.size,
       "installed":m.installed(root),"bytes":root.join(format!("{}.part",m.file)).metadata().map(|m|m.len()).unwrap_or_default()})).collect()
 }
 fn quiet(path: &Path) -> Command {

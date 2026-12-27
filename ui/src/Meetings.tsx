@@ -17,6 +17,7 @@ import {
   Pause,
   Pencil,
   Play,
+  RefreshCw,
   Square,
   Trash2,
   UsersRound,
@@ -191,6 +192,7 @@ function useSession(popup = false) {
     error,
     setError,
     sending,
+    update,
   };
 }
 type Session = ReturnType<typeof useSession>;
@@ -1219,9 +1221,25 @@ export function Meetings({
             title="Meeting models"
             icon={AudioLines}
             action={
-              <button className="text-button" onClick={goModels}>
-                Speech and engines <ChevronRight size={14} />
-              </button>
+              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                <button
+                  className="text-button"
+                  disabled={!!session.status?.phase}
+                  onClick={() => {
+                    void api<{ count: number }>("meeting_refresh_catalog")
+                      .then(() => {
+                        setError("");
+                        session.update();
+                      })
+                      .catch((e) => setError(String(e)));
+                  }}
+                >
+                  <RefreshCw size={13} /> Refresh list
+                </button>
+                <button className="text-button" onClick={goModels}>
+                  Speech and engines <ChevronRight size={14} />
+                </button>
+              </div>
             }
           >
             {!importing && (

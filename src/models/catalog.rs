@@ -122,6 +122,59 @@ pub(super) fn load(kind: Kind, root: &Path) -> Catalog {
     serde_json::from_slice(kind.bundled()).expect("embedded model catalog")
 }
 
+pub(crate) fn write_cache(path: &Path, bytes: &[u8]) -> Result<()> {
+    fs::create_dir_all(path.parent().unwrap())?;
+    let temp = path.with_extension(format!("{}.part", std::process::id()));
+    let result = fs::write(&temp, bytes).and_then(|_| fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result.context("Could not save the refreshed catalog.")
+}
+
+pub(crate) fn fetch_manifest(manifest: &str) -> Result<Vec<u8>> {
+    static REFRESH: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = REFRESH
+        .try_lock()
+        .map_err(|_| anyhow::anyhow!("A model refresh is already in progress."))?;
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let output = curl()?
+        .args([
+            "-q",
+            "--fail",
+            "--silent",
+            "--proto",
+            "=https",
+            "--connect-timeout",
+            "10",
+            "--max-time",
+            "25",
+            "--max-filesize",
+        ])
+        .arg(LIMIT.to_string())
+        .arg(format!("{BASE}/{manifest}?refresh={stamp}"))
+        .stdin(Stdio::null())
+        .output()?;
+    ensure!(
+        output.status.success(),
+        "Could not reach the model catalog. Your saved list is still available."
+    );
+    Ok(output.stdout)
+}
+
+pub(crate) fn is_safe_segment(s: &str) -> bool {
+    segment(s)
+}
+
+pub(crate) fn is_safe_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+        && !s.starts_with('.')
+        && !s.contains("..")
+}
+
 fn save(kind: Kind, root: &Path, bytes: &[u8]) -> Result<usize> {
     let mut catalog = parse(kind, bytes)?;
     ensure!(catalog.retired.is_empty(), "Unexpected local metadata.");
@@ -147,45 +200,13 @@ fn save(kind: Kind, root: &Path, bytes: &[u8]) -> Result<usize> {
         }
     }
     let bytes = local.as_deref().unwrap_or(bytes);
-    let path = kind.cache(root);
-    fs::create_dir_all(path.parent().unwrap())?;
-    let temp = path.with_extension(format!("{}.part", std::process::id()));
-    let result = fs::write(&temp, bytes).and_then(|_| fs::rename(&temp, &path));
-    if result.is_err() {
-        let _ = fs::remove_file(temp);
-    }
-    result.context("Could not save the refreshed catalog.")?;
+    write_cache(&kind.cache(root), bytes)?;
     Ok(catalog.models.len())
 }
 
 pub fn refresh(kind: Kind, root: &Path) -> Result<usize> {
-    static REFRESH: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = REFRESH
-        .try_lock()
-        .map_err(|_| anyhow::anyhow!("A model refresh is already in progress."))?;
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-    let output = curl()?
-        .args([
-            "-q",
-            "--fail",
-            "--silent",
-            "--proto",
-            "=https",
-            "--connect-timeout",
-            "10",
-            "--max-time",
-            "25",
-            "--max-filesize",
-        ])
-        .arg(LIMIT.to_string())
-        .arg(format!("{BASE}/{}?refresh={stamp}", kind.manifest()))
-        .stdin(Stdio::null())
-        .output()?;
-    ensure!(
-        output.status.success(),
-        "Could not reach the model catalog. Your saved list is still available."
-    );
-    save(kind, root, &output.stdout)
+    let bytes = fetch_manifest(kind.manifest())?;
+    save(kind, root, &bytes)
 }
 
 #[cfg(test)]

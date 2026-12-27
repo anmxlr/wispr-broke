@@ -137,7 +137,7 @@ fn remove_repeated_bullets(text: &str) -> String {
 }
 
 pub fn run(settings: &Settings, dir: &Path, note: &mut Meeting) -> Result<()> {
-    let model = models::find(&note.summary_model)?;
+    let model = models::find(&settings.root, &note.summary_model)?;
     let root = model_dir(settings);
     ensure!(
         model.kind == "summary" && model.installed(&root),

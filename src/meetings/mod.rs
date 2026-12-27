@@ -1,6 +1,6 @@
 //! Local meeting sessions are independent of clipboard dictation and its history limit.
 mod capture;
-mod models;
+pub mod models;
 mod summary;
 
 use crate::{audio::RATE, engine, settings::Settings};
@@ -168,7 +168,7 @@ impl Manager {
                 Ok(
                     json!({"id":state.id,"phase":state.phase,"error":state.error,"revision":state.revision,
                     "seconds":c.samples.load(Ordering::Acquire)/RATE,"paused":c.paused.load(Ordering::Acquire),
-                    "muted":c.muted.load(Ordering::Acquire),"models":models::list(&models)}),
+                    "muted":c.muted.load(Ordering::Acquire),"models":models::list(&settings.root, &models)}),
                 )
             }
             "meeting_list" => {
@@ -221,14 +221,18 @@ impl Manager {
                         .collect::<Vec<_>>()
                 ))
             }
+            "meeting_refresh_catalog" => {
+                let count = models::refresh(&settings.root)?;
+                Ok(json!({"count": count}))
+            }
             "meeting_install" => {
-                let model = models::find(id)?;
+                let model = models::find(&settings.root, id)?;
                 self.start("installing", id.to_owned(), move |_, c| {
                     models::install(&models, &model, &c.stop)
                 })
             }
             "meeting_import_transcript" => {
-                let summary = models::find(field("summary"))?;
+                let summary = models::find(&settings.root, field("summary"))?;
                 ensure!(summary.kind == "summary", "Choose a meeting summarizer.");
                 let text = field("transcript");
                 ensure!(!text.trim().is_empty(), "Enter a transcript first.");
@@ -261,8 +265,8 @@ impl Manager {
                 Ok(json!(note.id))
             }
             "meeting_begin" => {
-                let speaker = models::find(field("speaker"))?;
-                let summary = models::find(field("summary"))?;
+                let speaker = models::find(&settings.root, field("speaker"))?;
+                let summary = models::find(&settings.root, field("summary"))?;
                 ensure!(
                     speaker.kind == "speaker" && speaker.installed(&models),
                     "Install a speaker model first."
@@ -515,7 +519,7 @@ impl Manager {
                 }
             }
             let run = || -> Result<()> {
-                let speaker = models::find(&note.speaker_model)?;
+                let speaker = models::find(&settings.root, &note.speaker_model)?;
                 let mut diarizer = models::Diarizer::open(&model_dir(settings), &speaker)?;
                 #[cfg(all(windows, not(test)))]
                 let worker = crate::Assets::find()?.worker;
@@ -845,11 +849,16 @@ mod tests {
     #[test]
     fn catalog_has_two_speaker_options_and_one_prompt_free_summary() {
         let root = Path::new("missing");
-        let entries = models::list(root);
+        let entries = models::list(root, root);
         assert_eq!(entries.iter().filter(|x| x["kind"] == "speaker").count(), 2);
         assert_eq!(entries.iter().filter(|x| x["kind"] == "summary").count(), 1);
-        assert!(models::find("lfm-transcript").unwrap().system.is_none());
-        assert!(models::find("../file").is_err());
+        assert!(
+            models::find(root, "lfm-transcript")
+                .unwrap()
+                .system
+                .is_none()
+        );
+        assert!(models::find(root, "../file").is_err());
     }
 
     #[cfg(windows)]
@@ -860,7 +869,12 @@ mod tests {
         settings.root = PathBuf::from(std::env::var_os("WISPR_MEETING_TEST_ROOT").unwrap());
         let models = model_dir(&settings);
         for id in ["wespeaker", "campplus", "lfm-transcript"] {
-            models::install(&models, &models::find(id).unwrap(), &AtomicBool::new(false)).unwrap();
+            models::install(
+                &models,
+                &models::find(&settings.root, id).unwrap(),
+                &AtomicBool::new(false),
+            )
+            .unwrap();
         }
         let service = engine::Service::start().unwrap();
         let manager = Manager::default();
@@ -898,7 +912,9 @@ mod tests {
                 .join(run.as_str().unwrap())
                 .join("remote.pcm");
             let pcm = capture::window(&remote, 0, RATE * 6).unwrap();
-            let mut local = models::Diarizer::open(&models, &models::find(id).unwrap()).unwrap();
+            let mut local =
+                models::Diarizer::open(&models, &models::find(&settings.root, id).unwrap())
+                    .unwrap();
             let spans = local.turns(&pcm, true).unwrap();
             assert!(!spans.is_empty() && spans.iter().all(|s| s.2 == 0 && s.3.is_none()));
             assert!(local.turns(&vec![0; RATE * 2], false).unwrap().is_empty());
