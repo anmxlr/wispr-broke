@@ -18,7 +18,7 @@ use windows::{
             Threading::{CreateEventW, SetEvent, WaitForMultipleObjects, WaitForSingleObject},
         },
     },
-    core::{BSTR, PCWSTR},
+    core::{BSTR, GUID, PCWSTR},
 };
 
 pub const RATE: usize = 16_000;
@@ -141,6 +141,30 @@ fn mix_channels(client: &IAudioClient) -> Result<u16> {
     }
 }
 
+// 16-bit PCM at RATE. WASAPI rejects a plain WAVEFORMATEX with more than two channels
+// (E_INVALIDARG), so microphone arrays need the extensible layout. A zero channel mask
+// means the channels have no speaker positions, as microphone arrays report themselves.
+fn capture_format(channels: u16) -> WAVEFORMATEXTENSIBLE {
+    let extensible = channels > 2;
+    WAVEFORMATEXTENSIBLE {
+        Format: WAVEFORMATEX {
+            wFormatTag: if extensible { 0xFFFE } else { 1 }, // WAVE_FORMAT_EXTENSIBLE or _PCM
+            nChannels: channels,
+            nSamplesPerSec: RATE as u32,
+            nAvgBytesPerSec: (RATE * 2 * channels as usize) as u32,
+            nBlockAlign: 2 * channels,
+            wBitsPerSample: 16,
+            cbSize: if extensible { 22 } else { 0 },
+        },
+        Samples: WAVEFORMATEXTENSIBLE_0 {
+            wValidBitsPerSample: 16,
+        },
+        dwChannelMask: 0,
+        // KSDATAFORMAT_SUBTYPE_PCM
+        SubFormat: GUID::from_u128(0x00000001_0000_0010_8000_00aa00389b71),
+    }
+}
+
 // Only playback waits for the first cue to finish, even on a very quick tap.
 fn cue_sequence(play: impl Fn(bool) + Send + 'static) -> Sender<()> {
     let (end, finished) = std::sync::mpsc::channel();
@@ -248,15 +272,7 @@ pub fn capture(
         preferences.input_channel <= channels as usize,
         "The selected input channel is unavailable on this microphone."
     );
-    let format = WAVEFORMATEX {
-        wFormatTag: 1, // WAVE_FORMAT_PCM
-        nChannels: channels,
-        nSamplesPerSec: RATE as u32,
-        nAvgBytesPerSec: (RATE * 2 * channels as usize) as u32,
-        nBlockAlign: 2 * channels,
-        wBitsPerSample: 16,
-        cbSize: 0,
-    };
+    let format = capture_format(channels);
     let ready = Event::new()?;
     let capture = unsafe {
         client
@@ -265,7 +281,7 @@ pub fn capture(
                 AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
                 0,
                 0,
-                &format,
+                (&raw const format).cast(),
                 None,
             )
             .context(
@@ -412,19 +428,18 @@ impl MeetingInput {
             channel <= channels as usize,
             "Select an available microphone channel."
         );
-        let format = WAVEFORMATEX {
-            wFormatTag: 1,
-            nChannels: channels,
-            nSamplesPerSec: RATE as u32,
-            nAvgBytesPerSec: (RATE * 2 * channels as usize) as u32,
-            nBlockAlign: 2 * channels,
-            wBitsPerSample: 16,
-            cbSize: 0,
-        };
+        let format = capture_format(channels);
         let flags =
             AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | if mic { 0 } else { AUDCLNT_STREAMFLAGS_LOOPBACK };
         unsafe {
-            client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2_000_000, 0, &format, None)?;
+            client.Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                flags,
+                2_000_000,
+                0,
+                (&raw const format).cast(),
+                None,
+            )?;
             let capture = client.GetService::<IAudioCaptureClient>()?;
             Ok(Self {
                 client,
@@ -479,6 +494,18 @@ mod feedback_tests {
         let _output = MeetingInput::initialize(false, "", 0)?;
         let _microphone = MeetingInput::initialize(true, "", 0)?;
         Ok(())
+    }
+
+    #[test]
+    fn microphone_arrays_use_the_extensible_format() {
+        for (channels, tag, extra) in [(1, 1, 0), (2, 1, 0), (4, 0xFFFE, 22)] {
+            // Copy the packed fields before comparing them.
+            let format = capture_format(channels).Format;
+            let (actual_tag, actual_extra) = (format.wFormatTag, format.cbSize);
+            let (actual_channels, align) = (format.nChannels, format.nBlockAlign);
+            assert_eq!((actual_tag, actual_extra), (tag, extra));
+            assert_eq!((actual_channels, align), (channels, 2 * channels));
+        }
     }
 
     fn energy(samples: &[i16], start: f64, end: f64, frequency: f64) -> f64 {
