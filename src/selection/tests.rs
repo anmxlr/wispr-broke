@@ -63,6 +63,23 @@ fn delayed_provider_selection_is_read_after_it_becomes_available() {
 }
 
 #[test]
+fn multi_selection_is_never_retried_as_a_whole_document() {
+    let mut calls = 0;
+    let result = wait_for_selection(|| {
+        calls += 1;
+        if calls == 1 {
+            return Err(TextIssue::NoSelection.into());
+        }
+        Ok(Some("wrong document"))
+    });
+    assert_eq!(calls, 1);
+    assert_eq!(
+        failure_message(&result.unwrap_err(), "Cleanup failed"),
+        "No text selected"
+    );
+}
+
+#[test]
 fn unavailable_provider_selection_has_a_bounded_short_error() {
     let started = Instant::now();
     let error = wait_for_selection::<String>(|| Ok(None)).unwrap_err();
@@ -381,6 +398,36 @@ fn native_selection_replaces_only_the_unchanged_editable_selection() {
             LPARAM(0),
         );
     }
+}
+
+#[test]
+#[ignore = "Opens an isolated Windows RichEdit control to exercise UI Automation"]
+fn rich_edit_selection_and_caret_cleanup() {
+    let helper = Helper::start_kind(true);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Focus::current().map(Focus::identity) != Some(helper.origin()) {
+        assert!(
+            Instant::now() < deadline,
+            "Test editor did not receive focus"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    helper.reset();
+    let selected = job(helper.origin(), |raw| {
+        assert_eq!(raw, RAW);
+        Ok(CLEAN.into())
+    })
+    .unwrap();
+    assert!(selected.can_replace);
+    unsafe {
+        SendMessageW(HWND(helper.edit as *mut _), EM_SETSEL, WPARAM(0), LPARAM(0));
+    }
+    let all = job(helper.origin(), |raw| {
+        assert_eq!(raw.trim_end(), format!("{PREFIX}{RAW}{SUFFIX}"));
+        Ok(CLEAN.into())
+    })
+    .unwrap();
+    assert!(all.can_replace);
 }
 
 #[test]

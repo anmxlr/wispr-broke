@@ -161,7 +161,7 @@ fn native_selection(handle: usize, expand_empty: bool) -> Result<(String, u32, u
 }
 
 impl Selected {
-    fn capture(origin: (usize, usize)) -> Result<Self> {
+    fn capture(origin: (usize, usize), generation: u64, cancelled: &AtomicBool) -> Result<Self> {
         use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::GetClassNameW};
         let mut class = [0u16; 128];
         let count = unsafe { GetClassNameW(HWND(origin.1 as *mut _), &mut class) };
@@ -192,66 +192,92 @@ impl Selected {
                 element.CurrentIsEnabled()?.as_bool(),
                 TextIssue::Unavailable
             );
-            let pattern = element
-                .GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
-                .context(TextIssue::Unavailable)?;
-            let ranges = pattern.GetSelection().context(TextIssue::Unavailable)?;
-            let count = ranges.Length()?;
-            ensure!(count <= 1, TextIssue::NoSelection);
-            let current = if count == 1 {
-                Some(ranges.GetElement(0)?)
-            } else {
-                None
+            // A provider can be starting up when the shortcut wakes an editor.
+            // Retry reads only, and never expand a stale range in another field.
+            let same_field = || -> Result<bool> {
+                Ok(!cancelled.load(Ordering::Acquire)
+                    && generation == shortcut_input::generation()
+                    && Focus::current().map(Focus::identity) == Some(origin)
+                    && automation
+                        .CompareElements(&element, &automation.GetFocusedElement()?)?
+                        .as_bool()
+                    && !element.CurrentIsPassword()?.as_bool()
+                    && element.CurrentIsEnabled()?.as_bool())
             };
-            let empty = match &current {
-                Some(range) => {
-                    range.CompareEndpoints(
-                        TextPatternRangeEndpoint_Start,
-                        range,
-                        TextPatternRangeEndpoint_End,
-                    )? == 0
+            let (pattern, mut range, text, empty) = wait_for_selection(|| {
+                let pattern =
+                    element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)?;
+                let ranges = pattern.GetSelection()?;
+                let count = ranges.Length()?;
+                ensure!(count <= 1, TextIssue::NoSelection);
+                let current = if count == 1 {
+                    Some(ranges.GetElement(0)?)
+                } else {
+                    None
+                };
+                let (range, empty) = match current {
+                    Some(range)
+                        if range.CompareEndpoints(
+                            TextPatternRangeEndpoint_Start,
+                            &range,
+                            TextPatternRangeEndpoint_End,
+                        )? != 0 =>
+                    {
+                        (range, false)
+                    }
+                    _ => (pattern.DocumentRange()?, true),
+                };
+                let text = range.GetText((MAX_UNITS + 1) as i32)?.to_string();
+                if text.trim().is_empty() {
+                    return Ok(None);
                 }
-                None => true,
-            };
-            let mut range = if empty {
-                pattern.DocumentRange().context(TextIssue::Unavailable)?
-            } else {
-                current.unwrap()
-            };
-            let mut text = range.GetText((MAX_UNITS + 1) as i32)?.to_string();
-            validate(&text)?;
+                validate(&text)?;
+                Ok(Some((pattern, range, text, empty)))
+            })?;
+            ensure!(same_field()?, TextIssue::Unavailable);
+            let mut confirmed = true;
             if empty {
-                // Electron applies Select on its renderer thread. Its UIA provider can
-                // briefly report the old caret/empty text after the request returns.
-                let request = range.Select();
-                (range, text) = wait_for_selection(|| {
-                    let selected = pattern.GetSelection().context(TextIssue::Unavailable)?;
-                    if selected.Length()? != 1 {
+                // Electron applies Select asynchronously. Never issue it twice or
+                // accept a partial selection as the whole document.
+                let _ = range.Select();
+                let selected = wait_for_selection(|| {
+                    let selected = pattern.GetSelection()?;
+                    let count = selected.Length()?;
+                    ensure!(count <= 1, TextIssue::NoSelection);
+                    if count != 1 {
                         return Ok(None);
                     }
                     let current = selected.GetElement(0)?;
-                    if current.CompareEndpoints(
-                        TextPatternRangeEndpoint_Start,
-                        &current,
-                        TextPatternRangeEndpoint_End,
-                    )? == 0
+                    let actual = current.GetText((MAX_UNITS + 1) as i32)?.to_string();
+                    Ok((actual == text).then_some(current))
+                });
+                ensure!(same_field()?, TextIssue::Unavailable);
+                match selected {
+                    Ok(current) => range = current,
+                    Err(error)
+                        if matches!(
+                            error.downcast_ref::<TextIssue>(),
+                            Some(TextIssue::Unavailable)
+                        ) =>
                     {
-                        return Ok(None);
+                        // If the editor won't confirm Select, clean the unchanged
+                        // document for manual paste only, never replace blindly.
+                        let actual = pattern
+                            .DocumentRange()?
+                            .GetText((MAX_UNITS + 1) as i32)?
+                            .to_string();
+                        ensure!(actual == text, TextIssue::Unavailable);
+                        confirmed = false;
                     }
-                    let text = current.GetText((MAX_UNITS + 1) as i32)?.to_string();
-                    if text.trim().is_empty() {
-                        return Ok(None);
-                    }
-                    validate(&text)?;
-                    Ok(Some((current, text)))
-                })
-                .with_context(|| format!("Read expanded UIA selection (request: {request:?})"))?;
+                    Err(error) => return Err(error),
+                }
             }
-            let editable = range
-                .GetAttributeValue(UIA_IsReadOnlyAttributeId)
-                .ok()
-                .and_then(|value| bool::try_from(&value).ok())
-                .is_some_and(|read_only| !read_only);
+            let editable = confirmed
+                && range
+                    .GetAttributeValue(UIA_IsReadOnlyAttributeId)
+                    .ok()
+                    .and_then(|value| bool::try_from(&value).ok())
+                    .is_some_and(|read_only| !read_only);
             Ok(Self {
                 text,
                 editable,
@@ -317,7 +343,12 @@ fn wait_for_selection<T>(mut read: impl FnMut() -> Result<Option<T>>) -> Result<
         match read() {
             Ok(Some(selected)) => return Ok(selected),
             Ok(None) => {}
-            Err(error) if matches!(error.downcast_ref::<TextIssue>(), Some(TextIssue::TooLong)) => {
+            Err(error)
+                if matches!(
+                    error.downcast_ref::<TextIssue>(),
+                    Some(TextIssue::TooLong | TextIssue::NoSelection)
+                ) =>
+            {
                 return Err(error);
             }
             Err(error) => last_error = Some(error),
@@ -372,10 +403,14 @@ pub fn run(
     );
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()? };
     let _com = Com;
-    let selected = Selected::capture(origin)?;
+    let selected = Selected::capture(origin, generation, cancelled)?;
     ensure!(
         generation == shortcut_input::generation(),
         "The selection changed. Select text and try again."
+    );
+    ensure!(
+        !cancelled.load(Ordering::Acquire),
+        "Selection cleanup cancelled."
     );
     captured(&selected.text);
     let text = cleanup(&selected.text)?;
