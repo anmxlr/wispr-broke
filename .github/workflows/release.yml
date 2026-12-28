@@ -27,7 +27,17 @@ jobs:
       - run: ./scripts/build.ps1 -RebuildWorker
       - run: cargo test --locked
       - run: ./scripts/export-licenses.ps1
-      - run: ./scripts/package-release.ps1 -SkipBuild
+      - name: Build Windows package with Vulkan acceleration and CPU fallback
+        run: |
+          $sdk = '1.4.363.0'
+          $installer = Join-Path $env:RUNNER_TEMP 'vulkansdk.exe'
+          curl.exe -fSL --retry 3 "https://sdk.lunarg.com/sdk/download/$sdk/windows/vulkansdk-windows-X64-$sdk.exe" -o $installer
+          if ($LASTEXITCODE -or (Get-FileHash $installer).Hash -ne '94a82d378f7a5e3e54c9db7d2fb7016af136e14ac0a18dbf0f2f67a36352d141') { throw 'Vulkan SDK verification failed' }
+          $env:VULKAN_SDK = Join-Path $env:RUNNER_TEMP 'VulkanSDK'
+          $setup = Start-Process -FilePath $installer -WindowStyle Hidden -Wait -PassThru -ArgumentList "--root $env:VULKAN_SDK --accept-licenses --default-answer --confirm-command install"
+          if ($setup.ExitCode -ne 0) { throw 'Vulkan SDK installation failed' }
+          $env:PATH = "$env:VULKAN_SDK\Bin;$env:PATH"
+          ./scripts/package-release.ps1 -SkipBuild -Vulkan
       - run: |
           $version = (Get-Content -Raw tauri.conf.json | ConvertFrom-Json).version
           dotnet tool install wix --version 5.0.2 --tool-path .tools --allow-roll-forward

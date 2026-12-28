@@ -205,7 +205,9 @@ For optional Windows GPU acceleration, install the Vulkan SDK and run
 after the normal build. Restart the app. The local build tries the Vulkan
 worker for GGUF speech models and falls back to the CPU worker if loading
 or inference fails. To return to CPU only, close the app and remove
-`engine/bin/wispr-broke-stt-worker-vulkan.exe`. The standard package stays CPU-only.
+`engine/bin/wispr-broke-stt-worker-vulkan.exe`. The Windows release workflow builds both workers. Use the Vulkan SDK and
+`./scripts/package-release.ps1 -Vulkan` to reproduce this locally. Omitting
+`-Vulkan` makes a CPU-only package.
 
 Maintainers can build a portable ZIP
 with [the release instructions](docs/RELEASING.md); extracted packages follow

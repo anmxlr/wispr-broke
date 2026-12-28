@@ -33,9 +33,17 @@ foreach ($required in @('LICENSE','third-party/LFM-Open-License.txt','third-part
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $package 'wispr-broke-build.json') | ConvertFrom-Json
 $worker = $manifest.files.'wispr-broke-stt-worker.exe'
 Assert-FileChecksum (Join-Path $package 'wispr-broke-stt-worker.exe') $worker.sha256 $worker.bytes
+$binaries = @('wispr-broke.exe','wispr-broke-stt-worker.exe')
+$gpuName = 'wispr-broke-stt-worker-vulkan.exe'
+$gpu = $manifest.files.$gpuName
+if ($gpu -or (Test-Path -LiteralPath (Join-Path $package $gpuName))) {
+    if (!$gpu) { throw 'Missing Vulkan worker manifest.' }
+    Assert-FileChecksum (Join-Path $package $gpuName) $gpu.sha256 $gpu.bytes
+    $binaries += $gpuName
+}
 if ($SigningThumbprint) {
     . (Join-Path $PSScriptRoot 'windows-signing.ps1')
-    foreach ($binary in 'wispr-broke.exe','wispr-broke-stt-worker.exe') {
+    foreach ($binary in $binaries) {
         Assert-WindowsSignature (Join-Path $package $binary) $SigningThumbprint
     }
 }

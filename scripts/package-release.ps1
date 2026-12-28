@@ -1,5 +1,6 @@
 param(
-    [switch] $SkipBuild, [switch] $RebuildWorker,
+    [switch] $SkipBuild, [switch] $RebuildWorker, [switch] $Vulkan,
+    [string] $OutputDirectory,
     [ValidatePattern('^[0-9a-fA-F]{40}$')][string] $SigningThumbprint,
     [string] $SignTool = 'signtool.exe',
     [string] $TimestampUrl = 'https://timestamp.digicert.com'
@@ -10,7 +11,7 @@ if (-not $SkipBuild) { & (Join-Path $PSScriptRoot 'build.ps1') -RebuildWorker:$R
 & (Join-Path $PSScriptRoot 'verify-artifacts.ps1')
 $version = (Get-Content -Raw -LiteralPath (Join-Path $RepositoryRoot 'tauri.conf.json') | ConvertFrom-Json).version
 $name = "wispr-broke-$version-windows-x64"
-$output = Join-Path $RepositoryRoot 'dist'
+$output = if ($OutputDirectory) { $OutputDirectory } else { Join-Path $RepositoryRoot 'dist' }
 [void][IO.Directory]::CreateDirectory($output)
 $staging = Join-Path $RepositoryRoot ('.artifacts/package-' + [guid]::NewGuid().ToString('N'))
 $package = Join-Path $staging $name
@@ -37,17 +38,27 @@ foreach ($manifest in @('default.json','dictation-catalog.json','cleanup-catalog
     Copy-Item -LiteralPath (Join-Path $RepositoryRoot "models/$manifest") -Destination (Join-Path $package 'models')
 }
 Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'engine/bin/wispr-broke-build.json') -Destination $package
-if ($SigningThumbprint) {
-    $worker = Join-Path $package 'wispr-broke-stt-worker.exe'
-    Add-WindowsSignature (Join-Path $package 'wispr-broke.exe') $SigningThumbprint $SignTool $TimestampUrl
-    Add-WindowsSignature $worker $SigningThumbprint $SignTool $TimestampUrl
-    # The worker manifest must describe the signed bytes inside the ZIP.
-    $buildPath = Join-Path $package 'wispr-broke-build.json'
-    $build = Get-Content -Raw -LiteralPath $buildPath | ConvertFrom-Json
-    $build.files.'wispr-broke-stt-worker.exe'.bytes = (Get-Item -LiteralPath $worker).Length
-    $build.files.'wispr-broke-stt-worker.exe'.sha256 = (Get-FileHash -LiteralPath $worker).Hash.ToLowerInvariant()
-    [IO.File]::WriteAllText($buildPath, ($build | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+$workers = @('wispr-broke-stt-worker.exe')
+if ($Vulkan) {
+    # Build from this checkout rather than picking up a stale development binary.
+    $gpuName = 'wispr-broke-stt-worker-vulkan.exe'
+    & (Join-Path $PSScriptRoot 'build-worker.ps1') -Vulkan -BuildOnly
+    Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'engine/target/release/wispr-broke-stt-worker.exe') -Destination (Join-Path $package $gpuName)
+    $workers += $gpuName
 }
+if ($SigningThumbprint) {
+    Add-WindowsSignature (Join-Path $package 'wispr-broke.exe') $SigningThumbprint $SignTool $TimestampUrl
+}
+$buildPath = Join-Path $package 'wispr-broke-build.json'
+$build = Get-Content -Raw -LiteralPath $buildPath | ConvertFrom-Json
+if ($Vulkan) { $build.engine = 'transcribe-cpp (static, Vulkan and CPU, AVX2 floor)' }
+foreach ($binary in $workers) {
+    $worker = Join-Path $package $binary
+    if ($SigningThumbprint) { Add-WindowsSignature $worker $SigningThumbprint $SignTool $TimestampUrl }
+    $entry = @{ bytes = (Get-Item -LiteralPath $worker).Length; sha256 = (Get-FileHash -LiteralPath $worker).Hash.ToLowerInvariant() }
+    $build.files | Add-Member -NotePropertyName $binary -NotePropertyValue $entry -Force
+}
+[IO.File]::WriteAllText($buildPath, ($build | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
 $dependencyLicenses = Join-Path $RepositoryRoot '.artifacts/dependency-licenses'
 if (-not (Test-Path -LiteralPath (Join-Path $dependencyLicenses 'inventory.json'))) { throw 'Generate dependency notices with scripts/export-licenses.ps1 before packaging.' }
 $inventory = Get-Content -Raw -LiteralPath (Join-Path $dependencyLicenses 'inventory.json') | ConvertFrom-Json
