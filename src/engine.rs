@@ -217,10 +217,14 @@ impl Engine {
         }
         self.begin_stream()?;
         let mut audible = false;
+        let mut previous = None;
         for packet in packets {
             let samples = packet?;
             audible |= samples.iter().any(|sample| sample.abs() >= 0.005);
-            if let Some(preview) = self.feed(&samples)? {
+            if let Some(preview) = self.feed(&samples)?
+                && previous.as_ref() != Some(&preview)
+            {
+                previous = Some(preview.clone());
                 update(preview);
             }
         }
@@ -341,6 +345,9 @@ impl Engine {
             if optional { 180 } else { 90 },
         )?;
         let info = &loaded["Loaded"];
+        // A driver can silently bind the Vulkan worker to CPU. In that case
+        // use the CPU cadence so the encoder cannot build a long backlog.
+        self.gpu &= info["on_gpu"].as_bool().unwrap_or(false);
         self.unified = info["arch"] == "parakeet" && info["variant"] == "unified-en-0.6b";
         let capabilities = &info["capabilities"];
         self.languages = capabilities["languages"]
@@ -383,7 +390,8 @@ impl Engine {
             } else {
                 1040
             };
-            let stream = json!({"family":{"ParakeetBuffered":{"chunk_ms":chunk,"right_ms":240}}});
+            // One trained 80 ms frame of lookahead. Zero can clip word endings.
+            let stream = json!({"family":{"ParakeetBuffered":{"chunk_ms":chunk,"right_ms":80}}});
             if self
                 .request(
                     json!({"StreamBegin":{"run": self.run_options(),"stream":stream}}),
@@ -449,8 +457,13 @@ impl Engine {
         self.input.write_all(&bytes)?;
         self.input
             .write_all(&((pcm.len() * 4) as u32).to_le_bytes())?;
-        for sample in pcm {
-            self.input.write_all(&sample.to_le_bytes())?;
+        // One buffered write per frame instead of one write per sample.
+        for block in pcm.chunks(512) {
+            let mut encoded = [0u8; 512 * 4];
+            for (dst, sample) in encoded.as_chunks_mut::<4>().0.iter_mut().zip(block) {
+                dst.copy_from_slice(&sample.to_le_bytes());
+            }
+            self.input.write_all(&encoded[..block.len() * 4])?;
         }
         self.input.flush()?;
         let response = self
@@ -533,17 +546,12 @@ mod tests {
             let (mut engine, streaming) = if baseline {
                 let mut cpu = Engine::for_model(&worker, &model).unwrap();
                 let streaming = cpu.load(&model).unwrap();
-                cpu.unified = false;
                 (cpu, streaming)
             } else {
                 Engine::open(&worker, &model).unwrap()
             };
             engine.preferences = settings.preferences.clone();
-            let chunk = if baseline {
-                crate::audio::RATE / 20
-            } else {
-                crate::audio::CHUNK
-            };
+            let chunk = crate::audio::CHUNK;
             let start = Instant::now();
             let elapsed = |n| Duration::from_secs_f64(n as f64 / crate::audio::RATE as f64);
             let packets = samples.chunks(chunk).enumerate().map(|(i, part)| {

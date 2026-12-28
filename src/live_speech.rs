@@ -6,7 +6,7 @@ use anyhow::Result;
 
 const FRAME: usize = RATE * 30 / 1000;
 const PAUSE_FRAMES: usize = 20;
-const PREVIEW_INTERVAL: usize = FRAME * 24; // 720 ms for the first live words.
+const PREVIEW_INTERVAL: usize = FRAME * 12; // 360 ms minimum, with cost-based backoff below.
 const SLOW_INTERVAL: usize = RATE * 3 / 2;
 const MIN_CHUNK: usize = RATE * 3;
 const MAX_CHUNK: usize = RATE * 12;
@@ -199,11 +199,11 @@ mod tests {
     use std::cell::Cell;
 
     #[test]
-    fn first_preview_uses_the_whole_packet_before_one_second() {
+    fn first_preview_uses_the_whole_packet_before_half_a_second() {
         let mut previews = Vec::new();
         let mut calls = 0;
         let result = recognize(
-            (0..37).map(|_| Ok(vec![0.1; RATE / 50])),
+            (0..19).map(|_| Ok(vec![0.1; RATE / 50])),
             |pcm| {
                 calls += 1;
                 Ok(pcm.len().to_string())
@@ -212,8 +212,8 @@ mod tests {
             true,
         )
         .unwrap();
-        assert_eq!(previews, [(RATE * 720 / 1000).to_string()]);
-        assert_eq!(result, (RATE * 740 / 1000).to_string());
+        assert_eq!(previews, [(RATE * 360 / 1000).to_string()]);
+        assert_eq!(result, (RATE * 380 / 1000).to_string());
         assert_eq!(calls, 2);
     }
 
