@@ -32,7 +32,7 @@ struct Label {
     layout: IDWriteTextLayout,
 }
 
-const FADE: Duration = Duration::from_millis(125);
+const FADE: Duration = Duration::from_millis(70);
 
 struct WordFade {
     index: usize,
@@ -414,10 +414,10 @@ impl Canvas {
                 let latest = previous
                     .and_then(|t| t.fades.last())
                     .map_or(now, |f| f.start.max(now));
-                let budget = 0.18 - latest.duration_since(now).as_secs_f32().min(0.18);
-                // Spread a burst over at most 180 ms. Never restart a fade when
+                let budget = 0.08 - latest.duration_since(now).as_secs_f32().min(0.08);
+                // Spread a burst over at most 80 ms. Never restart a fade when
                 // recognition revises a word or promotes pending text to settled.
-                let step = (budget / added.saturating_sub(1).max(1) as f32).min(0.05);
+                let step = (budget / added.saturating_sub(1).max(1) as f32).min(0.024);
                 let first = previous
                     .and_then(|t| t.fades.first())
                     .map_or(old_count, |f| f.index);
@@ -499,7 +499,7 @@ impl Canvas {
         };
         unsafe {
             let alpha = scroll.opening.map_or(1.0, |start| {
-                let t = ((start.elapsed().as_secs_f32() - 0.08) / 0.14).clamp(0.0, 1.0);
+                let t = (start.elapsed().as_secs_f32() / FADE.as_secs_f32()).min(1.0);
                 t * t * (3.0 - 2.0 * t)
             });
             self.ink
@@ -769,13 +769,13 @@ mod tests {
         frame(&preview, 0);
         preview.pending = "one two three".into();
         assert_eq!(frame(&preview, 400), (true, vec![0.0; 3]));
-        let (_, levels) = frame(&preview, 475);
+        let (_, levels) = frame(&preview, 435);
         assert!(levels[0] > levels[1] && levels[1] > 0.0 && levels[2] == 0.0);
         preview.settled.push_str("one ");
         preview.pending = "two three".into();
-        let (_, confirmed) = frame(&preview, 480);
+        let (_, confirmed) = frame(&preview, 440);
         assert!(confirmed[0] > levels[0] && confirmed[1] > levels[1]);
-        assert_eq!(frame(&preview, 710), (false, vec![1.0; 3]));
+        assert_eq!(frame(&preview, 530), (false, vec![1.0; 3]));
     }
 
     #[test]

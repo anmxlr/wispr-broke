@@ -968,6 +968,25 @@ impl App {
         let Some(pending) = self.insert.as_ref() else {
             return;
         };
+        // Native edit controls can replace the selection in one message.
+        // This does not synthesize keys, so it is safe before Ctrl+Space is
+        // released. Keep the usual release guard for paste and auto-submit.
+        if self.settings.preferences.paste_method == preferences::PasteMethod::Direct
+            && self.settings.preferences.auto_submit == preferences::AutoSubmit::Off
+            && !self.last_text.contains(['\r', '\n'])
+            && let Some(inserted) = pending.target.replace_native_edit(&self.last_text)
+        {
+            let target = pending.target;
+            self.insert = None;
+            self.stop_timer(INSERT_TIMER);
+            if inserted {
+                self.output_status(true, Some(target), false);
+            } else {
+                // Never retry a timed-out cross-process edit: it may have landed.
+                self.deliver_text(None);
+            }
+            return;
+        }
         if (desktop::modifiers_down() || desktop::key_down(VK_SPACE))
             && Instant::now() < pending.deadline
         {

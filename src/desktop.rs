@@ -131,8 +131,15 @@ impl Focus {
     }
 
     pub fn replace_selection_direct(self, text: &str) -> Option<bool> {
+        if modifiers_down() {
+            return Some(false);
+        }
+        self.replace_native_edit(text)
+    }
+
+    pub fn replace_native_edit(self, text: &str) -> Option<bool> {
         use windows::Win32::UI::{Controls::EM_REPLACESEL, WindowsAndMessaging::*};
-        if Some(self) != Self::current() || modifiers_down() {
+        if Some(self) != Self::current() {
             return Some(false);
         }
         let mut class = [0u16; 128];

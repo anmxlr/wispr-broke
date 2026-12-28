@@ -577,7 +577,7 @@ fn draw(canvas: &mut Canvas, surface: &mut Surface) {
     let mut inset = 0.0;
     let mut opening_remaining = 0.0;
     if let Some(start) = surface.scroll.opening {
-        let t = (start.elapsed().as_secs_f32() / 0.22).min(1.0);
+        let t = (start.elapsed().as_secs_f32() / 0.12).min(1.0);
         if t >= 1.0 {
             surface.scroll.opening = None;
         }
