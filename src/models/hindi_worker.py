@@ -63,10 +63,17 @@ def sravaani(folder, np):
 def load(key, folder):
     import numpy as np
 
-    if key in ("akshar", "lite"):
+    if key in ("akshar", "lite", "whistle-hinglish"):
         from needle import Whistle
-        model = Whistle(str(folder / ("akshar-v4.cact" if key == "akshar" else "akshar-lite-v4.cact")))
-        return lambda samples: model.transcribe(samples, language="hi")["text"]
+        filename = {
+            "akshar": "akshar-v4.cact",
+            "lite": "akshar-lite-v4.cact",
+            "whistle-hinglish": "whistle_hinglish_cq4.cact",
+        }[key]
+        model = Whistle(str(folder / filename))
+        # Romanized Hinglish was trained under Whistle's English language tag.
+        language = "en" if key == "whistle-hinglish" else "hi"
+        return lambda samples: model.transcribe(samples, language=language)["text"]
     if key == "indic":
         import sherpa_onnx
         model = sherpa_onnx.OfflineRecognizer.from_nemo_ctc(

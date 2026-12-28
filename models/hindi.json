@@ -230,6 +230,25 @@
     ]
   },
   {
+    "id": "whistle-hinglish",
+    "name": "Whistle Hinglish",
+    "description": "Roman Hinglish on CPU. Live preview while speaking.",
+    "engine": "needle",
+    "repository": "foduucom/foduu-whistle-hinglish",
+    "revision": "d7194de99179eb4f133ca91ced3a28cc7ec17b74",
+    "files": [
+      {
+        "filename": "whistle_hinglish_cq4.cact",
+        "size": 29346671,
+        "sha256": "ff293d722cba5700a0a6ba787c239b0eb3c6e200b176b43fcd6f097f248f2209"
+      }
+    ],
+    "languages": [
+      "hi",
+      "en"
+    ]
+  },
+  {
     "id": "sravaani",
     "name": "SraVaani 1.0",
     "description": "IISc \u00b7 Multilingual Indic speech and dialects. Community ONNX export.",
