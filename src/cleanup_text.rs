@@ -15,6 +15,41 @@ impl std::fmt::Display for Rejected {
 }
 impl std::error::Error for Rejected {}
 
+// Qwen emits a reasoning block before the answer, including blank lines.
+// Hide the entire block even while the response is still streaming.
+fn visible_text(reply: &str) -> Option<&str> {
+    let mut text = reply.trim_start();
+    if let Some(body) = text.strip_prefix("<think>") {
+        text = body.split_once("</think>")?.1.trim_start();
+    }
+    (!text.is_empty()
+        && !"<think>".starts_with(text)
+        && !text.contains("<think>")
+        && !text.contains("</think>"))
+    .then_some(text)
+}
+
+#[cfg(windows)]
+pub fn answer(reply: &str) -> Option<&str> {
+    visible_text(reply).filter(|text| !"EMPTY".starts_with(text.trim_end()))
+}
+
+pub fn checked_answer<'a>(raw: &'a str, reply: &'a str) -> Option<&'a str> {
+    let text = visible_text(reply)?.trim_end();
+    // Short acknowledgements can be classified as filler. Never paste a
+    // no-output marker over a user's words.
+    if text == "EMPTY" {
+        return Some(raw);
+    }
+    let original = raw.chars().count();
+    let rewritten = text.chars().count();
+    (rewritten > 0
+        && rewritten * 5 >= original * 2
+        && rewritten * 5 <= original * 11 + 200
+        && !text.contains("<|"))
+    .then_some(text)
+}
+
 fn next_piece(text: &str, retry: bool) -> &str {
     let limit = if retry { RETRY_BYTES } else { CHUNK_BYTES };
     let head = &text[..text.floor_char_boundary(limit.min(text.len()))];

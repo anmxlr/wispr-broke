@@ -30,11 +30,11 @@ pub struct Enhancer {
 
 const LOCAL: Ipv4Addr = Ipv4Addr::LOCALHOST;
 const STOP_TOKENS: [&str; 8] = [
+    "\n\n",
     "<|im_end|>",
     "<|endoftext|>",
     "<|end|>",
     "</s>",
-    "\n\n",
     "<|user|>",
     "<|assistant|>",
     "<|im_start|>",
@@ -253,7 +253,12 @@ impl Ready {
             "temperature": if retry { 0.0 } else { 0.1 },
             "repeat_penalty": if retry { 1.0 } else { 1.15 },
             "n_predict": 512,
-            "stop": STOP_TOKENS,
+            // ChatML models can start with an empty reasoning block.
+            // Its blank line must not terminate the generation.
+            "stop": match self.prompt_format {
+                crate::models::CleanupPrompt::Chatml => &STOP_TOKENS[1..],
+                crate::models::CleanupPrompt::Legacy => &STOP_TOKENS[..],
+            },
         }))?;
         let mut stream = CompletionStream::default();
         let mut last_preview: Option<Instant> = None;
@@ -269,8 +274,8 @@ impl Ready {
                 stream.feed(chunk, &mut |text| {
                     if last_preview.is_none_or(|at| at.elapsed() >= Duration::from_millis(33)) {
                         let text = clean_reply(text);
-                        if !text.trim().is_empty() {
-                            preview(text.trim_start());
+                        if let Some(answer) = cleanup_text::answer(&text) {
+                            preview(answer);
                             last_preview = Some(Instant::now());
                         }
                     }
@@ -510,21 +515,14 @@ impl Drop for Server {
 }
 
 fn clean_reply(reply: &str) -> String {
-    STOP_TOKENS
+    STOP_TOKENS[1..]
         .iter()
-        .filter(|&&token| token != "\n\n")
         .fold(reply.to_owned(), |text, token| text.replace(token, ""))
 }
 
 fn usable_reply(raw: &str, reply: &str) -> Option<String> {
     let cleaned = clean_reply(reply);
-    let cleaned = cleaned.trim();
-    let original = raw.chars().count();
-    let rewritten = cleaned.chars().count();
-    if rewritten == 0 || rewritten * 5 < original * 2 || rewritten * 5 > original * 11 + 200 {
-        return None;
-    }
-    Some(cleaned.to_owned())
+    cleanup_text::checked_answer(raw, &cleaned).map(str::to_owned)
 }
 
 struct HttpHandle(*mut c_void);
@@ -635,6 +633,27 @@ fn request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn qwen_cleanup_hides_reasoning_and_handles_empty_markers() {
+        let prefix = "<think>\n\ninternal\n</think>\n\n";
+        for end in 0..=prefix.len() {
+            assert_eq!(cleanup_text::answer(&prefix[..end]), None);
+        }
+        assert_eq!(cleanup_text::answer("EMP"), None);
+        assert_eq!(usable_reply("ok", "<think>"), None);
+        assert_eq!(usable_reply("ok", "EMPTY").as_deref(), Some("ok"));
+        assert_eq!(
+            usable_reply("OK", &format!("{prefix}EMPTY")).as_deref(),
+            Some("OK")
+        );
+        assert_eq!(
+            usable_reply("um hello", &format!("{prefix}Hello!")).as_deref(),
+            Some("Hello!")
+        );
+        assert_eq!(usable_reply("um hello", "<think>incomplete"), None);
+        assert_eq!(usable_reply("e", "E").as_deref(), Some("E"));
+    }
 
     #[test]
     fn retry_preserves_layout_and_completed_lines() {

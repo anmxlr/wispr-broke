@@ -41,15 +41,8 @@ pub fn clean(dir: &Path, model: &Path, text: &str) -> Result<String> {
             let result = child.wait_with_output()?;
             ensure!(result.status.success(), Rejected("Incomplete cleanup"));
             let output = std::str::from_utf8(&result.stdout)?.trim();
-            let n = output.chars().count();
-            let original = part.chars().count();
-            ensure!(
-                n > 0
-                    && n * 5 >= original * 2
-                    && n * 5 <= original * 11 + 200
-                    && !output.contains("<|"),
-                Rejected("Unusable cleanup")
-            );
+            let output = crate::cleanup_text::checked_answer(part, output)
+                .context(Rejected("Unusable cleanup"))?;
             Ok(output.to_owned())
         },
     )
