@@ -6,7 +6,8 @@ use anyhow::Result;
 
 const FRAME: usize = RATE * 30 / 1000;
 const PAUSE_FRAMES: usize = 20;
-const PREVIEW_INTERVAL: usize = FRAME * 12; // 360 ms minimum, with cost-based backoff below.
+const FIRST_PREVIEW: usize = FRAME * 8; // 240 ms for the first partial.
+const PREVIEW_INTERVAL: usize = FRAME * 12; // 360 ms steady state, with cost-based backoff.
 const SLOW_INTERVAL: usize = RATE * 3 / 2;
 const MIN_CHUNK: usize = RATE * 3;
 const MAX_CHUNK: usize = RATE * 12;
@@ -20,7 +21,7 @@ pub fn recognize(
     let mut samples = Vec::new();
     let mut scanner = Scanner::default();
     let mut settled = String::new();
-    let mut preview_at = PREVIEW_INTERVAL;
+    let mut preview_at = FIRST_PREVIEW;
     let mut last = Preview::default();
     let mut audible = !detect_voice;
     let mut retry_full = false;
@@ -55,7 +56,7 @@ pub fn recognize(
         if !retry_full
             && scanner.speech
             && scanner.examined >= preview_at
-            && scanner.examined - scanner.start >= PREVIEW_INTERVAL
+            && scanner.examined - scanner.start >= FIRST_PREVIEW
         {
             let started = std::time::Instant::now();
             // Continuous speech still gets a preview. At the next pause, decode this segment once
@@ -64,13 +65,18 @@ pub fn recognize(
             // Back off on slower devices or long segments to avoid a preview backlog.
             let cost = (started.elapsed().as_secs_f32() * RATE as f32) as usize;
             preview_at = samples.len()
-                + if preview.is_ok() {
+                + if samples.len() < PREVIEW_INTERVAL
+                    && !preview.as_ref().is_ok_and(|text| !text.trim().is_empty())
+                {
+                    // A short first syllable may be insufficient for the decoder.
+                    (cost * 3).max(PREVIEW_INTERVAL - samples.len())
+                } else if preview.is_ok() {
                     (cost * 3).max(PREVIEW_INTERVAL)
                 } else {
                     SLOW_INTERVAL
                 };
             if let Ok(text) = preview {
-                decoded_range = Some(scanner.start..samples.len());
+                decoded_range = (!text.trim().is_empty()).then_some(scanner.start..samples.len());
                 let mut pending = String::new();
                 if !settled.is_empty() && !text.trim().is_empty() {
                     pending.push(' ');
@@ -199,7 +205,7 @@ mod tests {
     use std::cell::Cell;
 
     #[test]
-    fn first_preview_uses_the_whole_packet_before_half_a_second() {
+    fn first_preview_uses_the_whole_packet_at_240_ms() {
         let mut previews = Vec::new();
         let mut calls = 0;
         let result = recognize(
@@ -212,9 +218,36 @@ mod tests {
             true,
         )
         .unwrap();
-        assert_eq!(previews, [(RATE * 360 / 1000).to_string()]);
+        assert_eq!(previews, [FIRST_PREVIEW.to_string()]);
         assert_eq!(result, (RATE * 380 / 1000).to_string());
         assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn empty_early_preview_retries_and_never_becomes_a_final_result() {
+        for tail in [0, PREVIEW_INTERVAL - FIRST_PREVIEW] {
+            let mut calls = 0;
+            let mut shown = Vec::new();
+            let result = recognize(
+                [Ok(vec![0.1; FIRST_PREVIEW]), Ok(vec![0.1; tail])],
+                |_| {
+                    calls += 1;
+                    Ok(if calls == 1 {
+                        String::new()
+                    } else {
+                        "hello".into()
+                    })
+                },
+                |preview| shown.push(preview.pending),
+                true,
+            )
+            .unwrap();
+            assert_eq!(calls, 2);
+            assert_eq!(result, "hello");
+            if tail > 0 {
+                assert_eq!(shown, ["hello"]);
+            }
+        }
     }
 
     #[test]

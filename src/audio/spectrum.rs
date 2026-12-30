@@ -14,6 +14,7 @@ pub(super) struct Analyzer {
     edges: [usize; SPECTRUM_BANDS + 1],
     cursor: usize,
     until_update: usize,
+    window_len: usize,
 }
 
 impl Default for Analyzer {
@@ -30,7 +31,9 @@ impl Default for Analyzer {
                 (hz * SIZE as f32 / RATE as f32).round() as usize
             }),
             cursor: 0,
-            until_update: SIZE,
+            // A half-filled first window gives immediate feedback. Subsequent frames use the full FFT.
+            until_update: SIZE / 2,
+            window_len: SIZE / 2,
         }
     }
 }
@@ -43,16 +46,26 @@ impl Analyzer {
             self.until_update -= 1;
             if self.until_update == 0 {
                 publish(self.analyze());
+                self.window_len = SIZE;
                 self.until_update = RATE / 20; // 20 updates per second.
             }
         }
     }
 
     fn analyze(&mut self) -> Spectrum {
-        let mean = self.samples.iter().sum::<f32>() / SIZE as f32;
+        // The first block is contiguous. Zero-pad it after applying a shorter
+        // Hann window so it has the same gain and frequency bins as later blocks.
+        let len = self.window_len;
+        let stride = SIZE / len;
+        let first = (self.cursor + SIZE - len) % SIZE;
+        let mean = self.samples[..len].iter().sum::<f32>() / len as f32;
         for i in 0..SIZE {
             let reversed = i.reverse_bits() >> (usize::BITS - SIZE.ilog2());
-            self.real[reversed] = (self.samples[(self.cursor + i) % SIZE] - mean) * self.window[i];
+            self.real[reversed] = if i < len {
+                (self.samples[(first + i) % SIZE] - mean) * self.window[i * stride]
+            } else {
+                0.0
+            };
             self.imaginary[reversed] = 0.0;
         }
         let mut length = 2;
@@ -82,7 +95,7 @@ impl Analyzer {
             let power = (self.edges[band]..self.edges[band + 1])
                 .map(|bin| self.real[bin].powi(2) + self.imaginary[bin].powi(2))
                 .fold(0.0, f32::max);
-            let amplitude = power.sqrt() * 4.0 / SIZE as f32;
+            let amplitude = power.sqrt() * 4.0 / len as f32;
             let decibels = 20.0 * amplitude.max(1e-9).log10();
             ((decibels + 65.0) / 50.0).clamp(0.0, 1.0)
         })
@@ -106,6 +119,16 @@ mod tests {
             .max_by(|(_, a), (_, b)| a.total_cmp(b))
             .unwrap()
             .0
+    }
+
+    #[test]
+    fn first_meter_update_needs_only_32_ms() {
+        let mut frames = vec![];
+        Analyzer::default().push(&tone(1000.0, RATE * 32 / 1000), &mut |levels| {
+            frames.push(levels)
+        });
+        assert_eq!(frames.len(), 1);
+        assert!(frames[0][strongest(frames[0])] > 0.7);
     }
 
     #[test]
