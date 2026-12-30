@@ -166,23 +166,37 @@ impl App {
             let matcher =
                 voice_commands::Formatter::for_dictation(&settings.preferences, &settings.root);
             let live = matcher.clone();
+            let draft = cleanup_dir
+                .map(|dir| cleanup::Lookahead::start(dir, settings.enhancer_model.clone()));
+            let pending = draft.clone();
+            let mut history_entry = None;
             let result = service
-                .run(worker, model, rx, settings.preferences.clone(), move |p| {
-                    let p = live.preview(p);
-                    let _ = previews.send(Update::Preview(format!("{}{}", p.settled, p.pending)));
-                })
+                .run(
+                    worker,
+                    model,
+                    engine::live_packets(rx),
+                    settings.preferences.clone(),
+                    move |p| {
+                        let p = live.preview(p);
+                        let text = format!("{}{}", p.settled, p.pending);
+                        if let Some(draft) = &pending {
+                            draft.update(&text, p.pending.is_empty());
+                        }
+                        let _ = previews.send(Update::Preview(text));
+                    },
+                )
                 .map(|r| {
                     let formatted = matcher.finish(&r.text);
                     let original = formatted.text.clone();
                     let mut text = original.clone();
                     let mut enhanced = false;
-                    if let Some(dir) = cleanup_dir
+                    if let Some(draft) = draft
                         && !formatted.literal_only()
                         && !text.trim().is_empty()
                     {
                         let _ = events.send(Update::Cleaning);
                         let _ = events.send(Update::Original(original.clone()));
-                        if let Ok(cleaned) = cleanup::clean(&dir, &settings.enhancer_model, &text)
+                        if let Ok(cleaned) = draft.finish(&text)
                             && formatted.accepts(&cleaned)
                         {
                             text = cleaned;
@@ -191,19 +205,24 @@ impl App {
                             let _ = events.send(Update::CleanupFailed);
                         }
                     }
-                    if let Err(err) = history::record(
-                        &settings.root,
-                        settings.preferences.history_limit,
-                        &text,
-                        &original,
-                        &r.audio,
-                        enhanced,
-                    ) {
-                        logging::error(&err.to_string());
+                    if settings.preferences.history_limit > 0 {
+                        history_entry = Some((text.clone(), original, r.audio, enhanced));
                     }
                     text
                 });
             let _ = events.send(Update::Done(result));
+            if let Some((text, original, audio, enhanced)) = history_entry
+                && let Err(err) = history::record(
+                    &settings.root,
+                    settings.preferences.history_limit,
+                    &text,
+                    &original,
+                    &audio,
+                    enhanced,
+                )
+            {
+                logging::error(&err.to_string());
+            }
         });
         self.original = None;
         self.text.clear();
