@@ -107,14 +107,12 @@ struct Transcript {
     original: String,
 }
 
-struct SessionConfig {
-    root: PathBuf,
+struct SessionConfig<'a> {
+    settings: &'a Settings,
     worker: PathBuf,
     model: PathBuf,
-    enhancer: Option<Enhancer>,
     speech: engine::Service,
     cleanup: enhancer::Service,
-    preferences: preferences::Preferences,
 }
 
 struct Session {
@@ -710,17 +708,14 @@ impl App {
             self.start_selection(target, key);
             return;
         }
-        let enhancer = (mode == Mode::Enhance).then(|| Enhancer::configured(&self.settings));
         match begin_session(
             self.window,
             SessionConfig {
-                root: self.settings.root.clone(),
+                settings: &self.settings,
                 worker: self.assets.worker.clone(),
                 model,
-                enhancer,
                 speech: self.speech.clone(),
                 cleanup: self.cleanup.clone(),
-                preferences: self.settings.preferences.clone(),
             },
             &self.sender,
             target,
@@ -1367,25 +1362,23 @@ impl Drop for Tray {
 
 fn begin_session(
     window: HWND,
-    config: SessionConfig,
+    config: SessionConfig<'_>,
     notify: &mpsc::Sender<(u64, Update)>,
     target: Option<Focus>,
     (mode, activation, id): (Mode, Activation, u64),
 ) -> Result<Session> {
     let SessionConfig {
-        root,
+        settings,
         worker,
         model,
-        enhancer,
         speech: speech_service,
         cleanup: cleanup_service,
-        preferences,
     } = config;
     let stop = Arc::new(audio::Event::new()?);
     let (audio_tx, audio_rx) = mpsc::channel();
     let event_window = window.0 as usize;
     let capture_notify = notify.clone();
-    let capture_preferences = preferences.clone();
+    let capture_preferences = audio::CaptureOptions::from(&settings.preferences);
     let capture_stop = Arc::clone(&stop);
     let recognize_notify = notify.clone();
     let recognize_stop = Arc::clone(&stop);
@@ -1396,20 +1389,24 @@ fn begin_session(
             audio::capture(
                 &capture_stop,
                 audio_tx,
-                &capture_preferences,
+                capture_preferences,
                 |bands| post(event_window, &capture_notify, id, Update::Spectrum(bands)),
                 || post(event_window, &capture_notify, id, Update::RecordingEnded),
             )
         })?;
-    // After an idle unload, overlap cleanup startup with recording and recognition.
-    if let Some(config) = &enhancer {
-        cleanup_service.warm(config.clone());
-    }
+    let settings = settings.clone();
     let editable = target.map(|_| desktop::probe_editable_focus());
     let speech = thread::Builder::new()
         .name("dictation-recognition".into())
         .spawn(move || {
-            let formatter = voice_commands::Formatter::for_dictation(&preferences, &root);
+            // Resolve optional executables off the UI thread so the notch can
+            // open while the mic and cleanup engine are starting.
+            let enhancer = (mode == Mode::Enhance).then(|| Enhancer::configured(&settings));
+            if let Some(config) = &enhancer {
+                cleanup_service.warm(config.clone());
+            }
+            let preferences = settings.preferences;
+            let formatter = voice_commands::Formatter::for_dictation(&preferences, &settings.root);
             let live = formatter.clone();
             let preview_notify = recognize_notify.clone();
             let lookahead = enhancer::Lookahead::default();

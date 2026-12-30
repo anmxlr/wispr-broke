@@ -188,7 +188,8 @@ fn local_recording_mute_preserves_feedback_and_restores_sessions() {
         thread::sleep(Duration::from_millis(10));
     };
     let preferences = crate::settings::Settings::load().unwrap().preferences;
-    super::super::play_feedback(&preferences, false).unwrap();
+    super::super::play_feedback(&preferences.output_device, preferences.volume, false, None)
+        .unwrap();
     mute.apply_new_sessions();
     assert!(!unsafe { own.1.GetMute().unwrap().as_bool() });
     drop(mute);
@@ -207,7 +208,8 @@ fn local_recording_mute_preserves_feedback_and_restores_sessions() {
         unsafe { master.GetMasterVolumeLevelScalar().unwrap() },
         original_level
     );
-    super::super::play_feedback(&preferences, true).unwrap();
+    super::super::play_feedback(&preferences.output_device, preferences.volume, true, None)
+        .unwrap();
     unsafe { own.0.Stop().unwrap() };
     println!(
         "Other sessions muted, new sessions caught, feedback exempt, and original mute states restored; endpoint untouched."
