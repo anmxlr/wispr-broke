@@ -332,6 +332,16 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
             value["needsModels"] = json!(settings.needs_models());
             Ok(value)
         }
+        "voice_preview" => {
+            let text = payload["text"].as_str().context("Enter text to preview.")?;
+            ensure!(text.len() <= 8192, "Preview a shorter sentence.");
+            let options = serde_json::from_value(payload["options"].clone())?;
+            let formatter = crate::voice_commands::Formatter::from_options(
+                options,
+                &settings.preferences.snippets,
+            );
+            Ok(json!(formatter.finish(text).text))
+        }
         "resources" => Ok(resources()),
         #[cfg(windows)]
         "install_engine" => Ok(json!(models::runtime::install(
@@ -859,12 +869,20 @@ mod tests {
         );
         // Fresh profiles have no installed speech model yet; preferences still persist.
         let mut valid = request(&backend, "load", Value::Null, 0).unwrap();
+        let preview = request(&backend, "voice_preview",
+            json!({"options":valid["preferences"]["voiceCommands"],"text":"Hello comma new line alex"}),0).unwrap();
+        assert_eq!(preview, "Hello,\nAlex");
+        valid["preferences"]["voiceCommands"]["enabled"] = json!(false);
         valid["preferences"]["audioFeedback"] = json!(true);
         request(&backend, "save", valid, 0).unwrap();
         let saved = std::fs::read(root.join("settings.json")).unwrap();
         assert_eq!(
             serde_json::from_slice::<Value>(&saved).unwrap()["audioFeedback"],
             true
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&saved).unwrap()["voiceCommands"]["enabled"],
+            false
         );
         // Invalid new model choices and shortcut conflicts must not replace that save.
         let mut invalid_path = request(&backend, "load", Value::Null, 0).unwrap();

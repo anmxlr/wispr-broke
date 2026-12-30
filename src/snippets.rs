@@ -10,7 +10,7 @@ pub struct Snippet {
 #[derive(Clone)]
 pub struct Matcher(Vec<(Vec<String>, String)>);
 
-fn word(s: &str) -> &str {
+pub(crate) fn word(s: &str) -> &str {
     s.trim_matches(|c: char| ".,!?;:\"()[]“”‘’".contains(c))
 }
 
@@ -32,6 +32,13 @@ impl Matcher {
         }
         rules.sort_by_key(|(words, _)| std::cmp::Reverse(words.len()));
         Self(rules)
+    }
+
+    pub fn find(&self, words: &[String]) -> Option<(usize, &str)> {
+        self.0
+            .iter()
+            .find(|(phrase, _)| words.starts_with(phrase))
+            .map(|(phrase, value)| (phrase.len(), value.as_str()))
     }
 
     // Match the original tokens once so inserted text can never trigger another rule.

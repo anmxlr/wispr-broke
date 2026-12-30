@@ -31,6 +31,8 @@ mod settings;
 mod settings_app;
 #[path = "../../src/snippets.rs"]
 mod snippets;
+#[path = "../../src/voice_commands.rs"]
+mod voice_commands;
 use activation::Activation;
 use anyhow::Result;
 use eframe::egui;
@@ -159,26 +161,26 @@ impl App {
         let worker = self.dir.join("wispr-broke-stt-worker");
         std::thread::spawn(move || {
             let previews = events.clone();
-            let matcher = snippets::Matcher::new(&settings.preferences.snippets);
+            let matcher = voice_commands::Formatter::new(&settings.preferences);
             let live = matcher.clone();
             let result = service
                 .run(worker, model, rx, settings.preferences.clone(), move |p| {
                     let p = live.preview(p);
-                    let _ = previews.send(Update::Preview(format!("{} {}", p.settled, p.pending)));
+                    let _ = previews.send(Update::Preview(format!("{}{}", p.settled, p.pending)));
                 })
                 .map(|r| {
-                    let (original, _, used) = matcher.expand(&r.text, 0);
+                    let formatted = matcher.finish(&r.text);
+                    let original = formatted.text.clone();
                     let mut text = original.clone();
                     let mut enhanced = false;
                     if let Some(dir) = cleanup_dir
+                        && !formatted.literal_only()
                         && !text.trim().is_empty()
                     {
                         let _ = events.send(Update::Cleaning);
                         let _ = events.send(Update::Original(original.clone()));
                         if let Ok(cleaned) = cleanup::clean(&dir, &settings.enhancer_model, &text)
-                            && used
-                                .iter()
-                                .all(|replacement| cleaned.contains(*replacement))
+                            && formatted.accepts(&cleaned)
                         {
                             text = cleaned;
                             enhanced = true;

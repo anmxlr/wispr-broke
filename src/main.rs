@@ -24,6 +24,7 @@ mod shortcut_input;
 mod snippets;
 mod update_version;
 mod updater;
+mod voice_commands;
 
 use activation::Activation;
 use anyhow::{Context, Result, bail, ensure};
@@ -1392,8 +1393,8 @@ fn begin_session(
     let speech = thread::Builder::new()
         .name("dictation-recognition".into())
         .spawn(move || {
-            let snippets = snippets::Matcher::new(&preferences.snippets);
-            let live = snippets.clone();
+            let formatter = voice_commands::Formatter::new(&preferences);
+            let live = formatter.clone();
             let preview_notify = recognize_notify.clone();
             let lookahead = enhancer::Lookahead::default();
             let tentative = lookahead.clone();
@@ -1417,9 +1418,10 @@ fn begin_session(
             let transcript = result.map(|recognized| {
                 let engine::Recognition { text, audio } = recognized;
                 let original = text;
-                let (text, _, replacements) = snippets.expand(&original, 0);
-                let Some(enhancer) = enhancer
-                    .filter(|_| !text.is_empty() && replacements.as_slice() != [text.as_str()])
+                let formatted = formatter.finish(&original);
+                let text = formatted.text.clone();
+                let Some(enhancer) =
+                    enhancer.filter(|_| !text.trim().is_empty() && !formatted.literal_only())
                 else {
                     return Transcript {
                         text,
@@ -1435,7 +1437,11 @@ fn begin_session(
                     Update::Enhancing(text.clone()),
                 );
                 let cleanup_notify = recognize_notify.clone();
+                let protect_commands = formatted.commanded;
                 let publish = move |preview: &str| {
+                    if protect_commands {
+                        return;
+                    }
                     post(
                         event_window,
                         &cleanup_notify,
@@ -1450,13 +1456,7 @@ fn begin_session(
                 match result {
                     Ok(cleaned) => Transcript {
                         // Preserve literal URLs, addresses and custom formatting if the model rewrites them.
-                        text: if replacements
-                            .iter()
-                            .try_fold(cleaned.as_str(), |tail, value| {
-                                tail.split_once(*value).map(|(_, rest)| rest)
-                            })
-                            .is_some()
-                        {
+                        text: if formatted.accepts(&cleaned) {
                             cleaned
                         } else {
                             text

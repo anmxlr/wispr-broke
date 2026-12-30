@@ -1,0 +1,266 @@
+[
+  {
+    "id": "comma",
+    "label": ",",
+    "phrases": "comma",
+    "group": "punctuation"
+  },
+  {
+    "id": "period",
+    "label": ".",
+    "phrases": "period|full stop|fullstop|पूर्ण विराम",
+    "group": "punctuation"
+  },
+  {
+    "id": "question",
+    "label": "?",
+    "phrases": "question mark|प्रश्न चिह्न",
+    "group": "punctuation"
+  },
+  {
+    "id": "exclamation",
+    "label": "!",
+    "phrases": "exclamation mark|exclamation point",
+    "group": "punctuation"
+  },
+  {
+    "id": "colon",
+    "label": ":",
+    "phrases": "colon",
+    "group": "punctuation"
+  },
+  {
+    "id": "semicolon",
+    "label": ";",
+    "phrases": "semicolon|semi colon",
+    "group": "punctuation"
+  },
+  {
+    "id": "dash",
+    "label": "—",
+    "phrases": "dash",
+    "group": "punctuation"
+  },
+  {
+    "id": "hyphen",
+    "label": "-",
+    "phrases": "hyphen",
+    "group": "punctuation"
+  },
+  {
+    "id": "underscore",
+    "label": "_",
+    "phrases": "underscore",
+    "group": "punctuation"
+  },
+  {
+    "id": "ellipsis",
+    "label": "…",
+    "phrases": "ellipsis|dot dot dot",
+    "group": "punctuation"
+  },
+  {
+    "id": "quote",
+    "label": "“",
+    "phrases": "open quote|quote|open quotes|quotes",
+    "group": "punctuation"
+  },
+  {
+    "id": "unquote",
+    "label": "”",
+    "phrases": "close quote|unquote|un quote|close quotes|unquotes",
+    "group": "punctuation"
+  },
+  {
+    "id": "open",
+    "label": "(",
+    "phrases": "open bracket|open parenthesis",
+    "group": "punctuation"
+  },
+  {
+    "id": "close",
+    "label": ")",
+    "phrases": "close bracket|close parenthesis",
+    "group": "punctuation"
+  },
+  {
+    "id": "slash",
+    "label": "/",
+    "phrases": "forward slash",
+    "group": "punctuation"
+  },
+  {
+    "id": "backslash",
+    "label": "\\",
+    "phrases": "backslash|back slash",
+    "group": "punctuation"
+  },
+  {
+    "id": "at",
+    "label": "@",
+    "phrases": "at sign|at symbol",
+    "group": "punctuation"
+  },
+  {
+    "id": "hash",
+    "label": "#",
+    "phrases": "hashtag|hash tag",
+    "group": "punctuation"
+  },
+  {
+    "id": "percent",
+    "label": "%",
+    "phrases": "percent sign",
+    "group": "punctuation"
+  },
+  {
+    "id": "and",
+    "label": "&",
+    "phrases": "ampersand",
+    "group": "punctuation"
+  },
+  {
+    "id": "dot",
+    "label": ".",
+    "phrases": "dot",
+    "group": "punctuation"
+  },
+  {
+    "id": "line",
+    "label": "New line",
+    "phrases": "new line|newline|nayi line|नई लाइन",
+    "group": "formatting"
+  },
+  {
+    "id": "paragraph",
+    "label": "New paragraph",
+    "phrases": "new paragraph|naya paragraph|नया पैराग्राफ",
+    "group": "formatting"
+  },
+  {
+    "id": "bullet",
+    "label": "• List item",
+    "phrases": "bullet point|next bullet|bullets|bullet list",
+    "group": "formatting"
+  },
+  {
+    "id": "numbered",
+    "label": "1. Numbered list",
+    "phrases": "numbered list|start numbered list",
+    "group": "formatting"
+  },
+  {
+    "id": "next",
+    "label": "Next item",
+    "phrases": "next item",
+    "group": "formatting"
+  },
+  {
+    "id": "end",
+    "label": "End list",
+    "phrases": "end list",
+    "group": "formatting"
+  },
+  {
+    "id": "tab",
+    "label": "Indent",
+    "phrases": "tab",
+    "group": "formatting"
+  },
+  {
+    "id": "space",
+    "label": "Space",
+    "phrases": "space",
+    "group": "formatting"
+  },
+  {
+    "id": "join",
+    "label": "Join words",
+    "phrases": "no space",
+    "group": "formatting"
+  },
+  {
+    "id": "capital",
+    "label": "Capitalize next",
+    "phrases": "capitalize|capitalise",
+    "group": "formatting"
+  },
+  {
+    "id": "upper",
+    "label": "Uppercase next",
+    "phrases": "all caps",
+    "group": "formatting"
+  },
+  {
+    "id": "lower",
+    "label": "Lowercase next",
+    "phrases": "lowercase|lower case",
+    "group": "formatting"
+  },
+  {
+    "id": "caps",
+    "label": "Uppercase on",
+    "phrases": "caps on",
+    "group": "formatting"
+  },
+  {
+    "id": "normal",
+    "label": "Uppercase off",
+    "phrases": "caps off",
+    "group": "formatting"
+  },
+  {
+    "id": "scratch",
+    "label": "Remove last phrase",
+    "phrases": "scratch that",
+    "group": "editing"
+  },
+  {
+    "id": "delete",
+    "label": "Delete last word",
+    "phrases": "delete last word",
+    "group": "editing"
+  },
+  {
+    "id": "sentence",
+    "label": "Delete last sentence",
+    "phrases": "delete last sentence",
+    "group": "editing"
+  },
+  {
+    "id": "undo",
+    "label": "Undo",
+    "phrases": "undo",
+    "group": "editing"
+  },
+  {
+    "id": "redo",
+    "label": "Redo",
+    "phrases": "redo",
+    "group": "editing"
+  },
+  {
+    "id": "clear",
+    "label": "Clear this dictation",
+    "phrases": "clear dictation",
+    "group": "editing"
+  },
+  {
+    "id": "literal",
+    "label": "Say a command literally",
+    "phrases": "literal",
+    "group": "literal"
+  },
+  {
+    "id": "literalOn",
+    "label": "Literal mode on",
+    "phrases": "literal mode on",
+    "group": "literal"
+  },
+  {
+    "id": "literalOff",
+    "label": "Literal mode off",
+    "phrases": "literal mode off",
+    "group": "literal"
+  }
+]

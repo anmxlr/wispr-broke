@@ -363,9 +363,11 @@ impl Canvas {
             let boundary = units.len();
             units.extend(source.pending.encode_utf16());
             for unit in &mut units {
-                if matches!(*unit, 9 | 10 | 13) {
-                    *unit = b' ' as u16;
-                }
+                *unit = match *unit {
+                    10 => '\u{21b5}' as u16,
+                    9 | 13 => b' ' as u16,
+                    other => other,
+                };
             }
             let format = self.format(20, false, scale)?;
             let layout = unsafe {
