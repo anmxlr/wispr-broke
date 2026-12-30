@@ -140,6 +140,28 @@ replacement, such as turning "my email" into an address, use a snippet.
 
 <img src="docs/screenshots/dictionary.png" width="520" alt="Custom words with sample names and technical terms">
 
+## Learn from corrections
+
+In **Settings > Dictionary**, enable **Learn from corrections** on Windows.
+Dictate into an editable field, correct a word in place, and leave the caret
+there for at least two seconds. Open Dictionary to approve or ignore the
+suggestion. Enable **Automatically apply repeated corrections** separately
+to accept close spellings after three consistent observations. Conflicting
+alternatives require review. For example, approving `get hub` to `GitHub`
+updates the live preview and final text on your next dictation.
+
+Detection is off by default. It requires a verified single-line insertion
+(up to 2,048 UTF-8 bytes) and a Windows UI Automation provider that tracks
+edits. It skips password fields, selection cleanup and auto-submit. It
+checks for one stable edit for up to 30 seconds, stopping on a focus change,
+a caret outside the range or a new dictation. Detection is best effort.
+
+On macOS and Linux, enable **Use corrections** and add pairs manually.
+The local `corrections.json` file holds up to 500 short phrase pairs,
+counts and approval states. Pairs may contain personal information. Turning
+the feature off pauses it. **Clear all** removes the saved corrections.
+Dictation history is managed separately.
+
 ## Voice commands
 
 Open **Settings > Voice Commands** to turn this feature on or off for the

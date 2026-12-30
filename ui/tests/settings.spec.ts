@@ -71,11 +71,18 @@ test.beforeEach(async ({ page }) => {
           cmd === "plugin:dialog|open" ? "/test-recording.wav" : null,
       },
     });
+    let corrections: Record<string, unknown>[] = [];
     window.__WISPR_BROKE_TEST_API__ = async (
       action: string,
       payload: unknown,
     ) => {
       const data = payload as Record<string, unknown>;
+      if (action === "corrections") {
+        if (data.op === "add")
+          corrections.push({ ...data, state: "approved", count: 0 });
+        if (data.op === "clear") corrections = [];
+        return corrections;
+      }
       if (action === "voice_preview") return String(data.text);
       if (action === "resources")
         return {
@@ -1852,4 +1859,29 @@ test("empty model library offers both recommended downloads and selects each res
       speechModel: "speech.gguf",
       enhancerModel: "cleanup.gguf",
     });
+});
+
+test("corrections are opt-in and clear all requires confirmation", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Dictionary", exact: true }).click();
+  const master = page.getByRole("switch", { name: "Learn from corrections" });
+  await expect(master).not.toBeChecked();
+  await master.click();
+  await expect(
+    page.getByRole("switch", {
+      name: "Automatically apply repeated corrections",
+    }),
+  ).not.toBeChecked();
+  await page.getByLabel("Original phrase").fill("get hub");
+  await page.getByLabel("Corrected phrase").fill("GitHub");
+  await page.getByRole("button", { name: "Add correction" }).click();
+  const phrase = page
+    .locator(".voice-custom strong")
+    .filter({ hasText: "GitHub" });
+  await expect(phrase).toBeVisible();
+  await page.getByRole("button", { name: "Clear all", exact: true }).click();
+  await expect(phrase).toBeVisible();
+  await page.getByRole("button", { name: "Confirm clear all" }).click();
+  await expect(phrase).toHaveCount(0);
 });

@@ -32,6 +32,8 @@ export interface Preferences {
   autoSubmit: string;
   voiceActivityDetection: boolean;
   longAudioChunking: boolean;
+  learnCorrections?: boolean;
+  autoCorrections?: boolean;
   voiceCommands?: {
     enabled: boolean;
     strict: boolean;

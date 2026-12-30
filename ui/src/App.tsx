@@ -1,5 +1,6 @@
 import { ModelSetup } from "./ModelSetup";
 import { Meetings } from "./Meetings";
+import { Corrections } from "./Corrections";
 import { VoiceCommands } from "./VoiceCommands";
 import { UsersRound, Speech } from "lucide-react";
 import {
@@ -184,7 +185,11 @@ const navigation = [
         Cpu,
         "transcriber speech cleanup download engine gpu cpu llama.cpp",
       ],
-      ["Dictionary", BookOpen, "custom words vocabulary phrases"],
+      [
+        "Dictionary",
+        BookOpen,
+        "custom words vocabulary phrases learn corrections",
+      ],
       ["Snippets", TextQuote, "replacement expansion"],
       [
         "Voice Commands",
@@ -920,18 +925,38 @@ export default function App() {
       break;
     case "Dictionary":
       content = (
-        <Section title="Vocabulary" icon={BookOpen}>
-          {" "}
-          <Row
-            label="Custom words"
-            help="Names and phrases to help supported transcription engines recognize your vocabulary."
-          >
-            <WordEditor
-              words={p.customWords}
-              onChange={(value) => update("customWords", value)}
-            />
-          </Row>
-        </Section>
+        <>
+          <Section title="Vocabulary" icon={BookOpen}>
+            {" "}
+            <Row
+              label="Custom words"
+              help="Names and phrases to help supported transcription engines recognize your vocabulary."
+            >
+              <WordEditor
+                words={p.customWords}
+                onChange={(value) => update("customWords", value)}
+              />
+            </Row>
+            {toggleRow(
+              "learnCorrections",
+              windows ? "Learn from corrections" : "Use corrections",
+              "Apply approved replacements to new dictations. Turning this off keeps your saved entries.",
+            )}
+            {windows &&
+              p.learnCorrections &&
+              toggleRow(
+                "autoCorrections",
+                "Automatically apply repeated corrections",
+                "Apply similar spellings after three consistent edits. Other suggestions need approval.",
+              )}
+          </Section>
+          <Corrections
+            automatic={!!p.autoCorrections}
+            windows={windows}
+            enabled={!!p.learnCorrections}
+            report={report}
+          />
+        </>
       );
       break;
     case "Appearance":
