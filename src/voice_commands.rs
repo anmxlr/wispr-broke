@@ -58,6 +58,8 @@ pub struct Formatter {
     rules: HashMap<String, Vec<Rule>>,
     snippets: snippets::Matcher,
     custom: snippets::Matcher,
+    // Shared only by the live and final formatters for one recording.
+    prepared: std::sync::Arc<std::sync::Mutex<Option<(String, Formatted)>>>,
 }
 
 fn mention(prev: &str, next: &str, id: &str) -> bool {
@@ -365,6 +367,7 @@ impl Formatter {
             }
         }
         Self {
+            prepared: Default::default(),
             custom: snippets::Matcher::new(&options.custom),
             options,
             rules,
@@ -380,20 +383,29 @@ impl Formatter {
     }
 
     pub fn preview(&self, mut p: Preview) -> Preview {
-        if !self.options.enabled || !self.options.preview {
+        if self.options.enabled && !self.options.preview {
             return self.snippets.preview(p);
         }
         let boundary = p.settled.len();
         p.settled.push_str(&p.pending);
-        let mut result = self.render(&p.settled, boundary);
-        let pending = result.text.split_off(result.split);
-        Preview {
-            settled: result.text,
-            pending,
+        let result = self.render(&p.settled, boundary);
+        let preview = Preview {
+            settled: result.text[..result.split].into(),
+            pending: result.text[result.split..].into(),
+        };
+        if let Ok(mut prepared) = self.prepared.lock() {
+            *prepared = Some((p.settled, result));
         }
+        preview
     }
 
     pub fn finish(&self, text: &str) -> Formatted {
+        if let Ok(mut slot) = self.prepared.lock()
+            && let Some((source, formatted)) = slot.take()
+            && source == text
+        {
+            return formatted;
+        }
         self.render(text, text.len())
     }
 

@@ -8,6 +8,10 @@ const FRAME: usize = RATE * 30 / 1000;
 const PAUSE_FRAMES: usize = 20;
 const FIRST_PREVIEW: usize = FRAME * 8; // 240 ms for the first partial.
 const PREVIEW_INTERVAL: usize = FRAME * 12; // 360 ms steady state, with cost-based backoff.
+// Start a final-quality decode during a natural pause. Reuse only when
+// every subsequent sample stays below a conservative -60 dBFS ceiling.
+const QUIET_TAIL: usize = RATE / 10;
+const QUIET_PEAK: f32 = 0.001;
 const SLOW_INTERVAL: usize = RATE * 3 / 2;
 const MIN_CHUNK: usize = RATE * 3;
 const MAX_CHUNK: usize = RATE * 12;
@@ -26,15 +30,21 @@ pub fn recognize(
     let mut audible = !detect_voice;
     let mut retry_full = false;
     let mut decoded_range = None;
+    let mut last_sound = 0;
+    let mut attempted_pause = None;
     for packet in packets {
         let packet = packet?;
         audible |= audible_samples(&packet);
+        if let Some(i) = packet.iter().rposition(|v| v.abs() >= QUIET_PEAK) {
+            last_sound = samples.len() + i + 1;
+        }
         samples.extend(packet);
         if retry_full {
             continue;
         }
         while let Some((start, end)) = scanner.next_chunk(&samples, detect_voice) {
             preview_at = end + PREVIEW_INTERVAL;
+            decoded_range = None;
             match decode(&samples[start..end]) {
                 Ok(text) => {
                     append(&mut settled, &text);
@@ -53,11 +63,16 @@ pub fn recognize(
                 }
             }
         }
+        let paused = detect_voice && samples.len() - last_sound >= QUIET_TAIL;
+        let new_pause = paused && attempted_pause != Some(last_sound);
         if !retry_full
             && scanner.speech
-            && scanner.examined >= preview_at
+            && (new_pause || (!paused && scanner.examined >= preview_at))
             && scanner.examined - scanner.start >= FIRST_PREVIEW
         {
+            if paused {
+                attempted_pause = Some(last_sound);
+            }
             let started = std::time::Instant::now();
             // Continuous speech still gets a preview. At the next pause, decode this segment once
             // more with its full context and only then commit it to the final transcript.
@@ -102,9 +117,15 @@ pub fn recognize(
         } else {
             &samples[scanner.start..]
         };
-        // Only reuse a preview if it covered precisely the final audio segment.
-        // Even one extra microphone sample must reach the final decode.
-        if decoded_range == Some(samples.len() - remaining.len()..samples.len()) {
+        // A single new non-quiet sample invalidates the cached transcript.
+        // Without VAD we require the exact end, even for digital silence.
+        if decoded_range.is_some_and(|range| {
+            range.start == samples.len() - remaining.len()
+                && (range.end == samples.len()
+                    || (detect_voice
+                        && range.end >= last_sound
+                        && samples.len() - last_sound >= QUIET_TAIL))
+        }) {
             append(&mut settled, &last.pending);
         } else if audible_samples(remaining) || !detect_voice {
             match decode(remaining) {
@@ -274,6 +295,49 @@ mod tests {
         }
     }
 
+    #[test]
+    fn pause_finishes_before_release_but_an_extra_syllable_is_not_lost() {
+        for tail in [0.0, 0.002, 0.1] {
+            let ended = Cell::new(false);
+            let frames = [
+                Ok(vec![0.1; RATE / 2]),
+                Ok(vec![0.0; QUIET_TAIL]),
+                Ok(vec![0.0001; RATE / 4]),
+                Ok(vec![tail; 1]),
+            ];
+            let packets = frames.into_iter().chain(std::iter::from_fn(|| {
+                ended.set(true);
+                None
+            }));
+            let mut calls = 0;
+            let text = recognize(
+                packets,
+                |_| {
+                    calls += 1;
+                    Ok(if ended.get() {
+                        "last syllable"
+                    } else if calls == 1 {
+                        "partial"
+                    } else {
+                        "ready"
+                    }
+                    .into())
+                },
+                |_| {},
+                true,
+            )
+            .unwrap();
+            assert_eq!(calls, if tail == 0.0 { 2 } else { 3 });
+            assert_eq!(
+                text,
+                if tail == 0.0 {
+                    "ready"
+                } else {
+                    "last syllable"
+                }
+            );
+        }
+    }
     #[test]
     fn previews_continuous_speech_before_recording_stops() {
         let ended = Cell::new(false);
