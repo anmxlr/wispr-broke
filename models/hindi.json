@@ -1,5 +1,438 @@
 [
   {
+    "id": "whistle-hinglish",
+    "name": "Whistle Hinglish",
+    "description": "Roman Hinglish on CPU. Live preview while speaking.",
+    "engine": "needle",
+    "repository": "foduucom/foduu-whistle-hinglish",
+    "revision": "d7194de99179eb4f133ca91ced3a28cc7ec17b74",
+    "files": [
+      {
+        "filename": "whistle_hinglish_cq4.cact",
+        "size": 29346671,
+        "sha256": "ff293d722cba5700a0a6ba787c239b0eb3c6e200b176b43fcd6f097f248f2209"
+      }
+    ],
+    "languages": [
+      "hi",
+      "en"
+    ]
+  },
+  {
+    "id": "hinglish-small-roman",
+    "name": "Hinglish Small Roman",
+    "description": "AltSlate \u00b7 Whisper Small, Roman Hinglish. Lowercase, no punctuation. Transcribes after recording.",
+    "engine": "transformers",
+    "repository": "altslate/whisper-small-hinglish",
+    "revision": "43dc207c15d541270444e22cc94d19b0fed5d74c",
+    "files": [
+      {
+        "filename": "added_tokens.json",
+        "size": 34604,
+        "sha256": "9715fd2243b6f06a5858b5e32950d2853f73dd5bc201aafcf76f5082a2d8acd1"
+      },
+      {
+        "filename": "config.json",
+        "size": 1326,
+        "sha256": "739b1a7ae1b0ef6d99ac1404ba024cb2b07e16d32b20656e7a4d08fbbb8fa6bb"
+      },
+      {
+        "filename": "generation_config.json",
+        "size": 3817,
+        "sha256": "5311afcb112f59b564827d2ecd16221de314a472058694c70c1bb27e3c856ad8"
+      },
+      {
+        "filename": "merges.txt",
+        "size": 493869,
+        "sha256": "2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6"
+      },
+      {
+        "filename": "model.safetensors",
+        "size": 966995080,
+        "sha256": "a0f02eed1e9c1a9d4557445b8d48ac37873ce775f592ae4c1efda75d5e399d92"
+      },
+      {
+        "filename": "normalizer.json",
+        "size": 52666,
+        "sha256": "bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd"
+      },
+      {
+        "filename": "preprocessor_config.json",
+        "size": 356,
+        "sha256": "994838f1fa6462c8b9b3c90edada831f11f3dd8b4664634e18f4694d005c9dbf"
+      },
+      {
+        "filename": "special_tokens_map.json",
+        "size": 2194,
+        "sha256": "e67ae3a0aaa99abcd9f187138e12db1f65c16a14761c50ef10eef2c174a7a691"
+      },
+      {
+        "filename": "tokenizer.json",
+        "size": 3931230,
+        "sha256": "f1ed71a6a9e8f1f7feecad691817e3be0ebd4e3bf515a372bde419e0e4cfb200"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "size": 282713,
+        "sha256": "21a4fc0483c14b87f4e0bbc177a9a357479bfa7c95aaf21ad53d71e9c5afafb9"
+      },
+      {
+        "filename": "vocab.json",
+        "size": 835550,
+        "sha256": "8f680bba319e01a653d2e8a5dbc17a9157179e0576e6ce74ce0c06356c6e24f9"
+      }
+    ],
+    "languages": [
+      "hi",
+      "en"
+    ]
+  },
+  {
+    "id": "oriserve-swift",
+    "name": "Oriserve Swift",
+    "description": "Whisper Base, Roman Hinglish. Small and fast on CPU.",
+    "engine": "transformers",
+    "repository": "Oriserve/Whisper-Hindi2Hinglish-Swift",
+    "revision": "cd0d4d013062d542569135460a79025337df1982",
+    "files": [
+      {
+        "filename": "added_tokens.json",
+        "size": 34628,
+        "sha256": "51134c76dfe241e8b91f3121e544e09ecafc90e7bbfe2acc26755d625d555b7d"
+      },
+      {
+        "filename": "config.json",
+        "size": 1193,
+        "sha256": "b1cd6668658e95e2c035f6880ead5143feb17d68d25361bee5b0a647e35ebad8"
+      },
+      {
+        "filename": "generation_config.json",
+        "size": 3562,
+        "sha256": "353dd45c70612377bce3517e10616a35d72739fc6bae3a5f4acb2cd78d5a9433"
+      },
+      {
+        "filename": "merges.txt",
+        "size": 493869,
+        "sha256": "2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6"
+      },
+      {
+        "filename": "model.safetensors",
+        "size": 290403936,
+        "sha256": "235b2a5dfee28f64da3659954f8f644decc82dada8a07971b9a2246ded9594cb"
+      },
+      {
+        "filename": "preprocessor_config.json",
+        "size": 339,
+        "sha256": "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d"
+      },
+      {
+        "filename": "special_tokens_map.json",
+        "size": 2025,
+        "sha256": "4aa86de4dc6aa63d220010ac9f517856a35352dc0d34cff15b88a9f9db6c9a23"
+      },
+      {
+        "filename": "tokenizer.json",
+        "size": 3930462,
+        "sha256": "7e146198186d5e3b9ce7d9d7f131b69b44569eaed9ad64a5516629a6c6a865c4"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "size": 282615,
+        "sha256": "ff3f8f39ef66d6cae0f6f0ad8904acd3e9186bce72ae73155d60c6f4cc2e51f9"
+      },
+      {
+        "filename": "vocab.json",
+        "size": 1036558,
+        "sha256": "e2aa043ef015641d363d8288e7c241c85e36a5c761fb303598e0710233344387"
+      }
+    ],
+    "languages": [
+      "hi",
+      "en"
+    ]
+  },
+  {
+    "id": "whisper-base-hinglish",
+    "name": "Whisper Base Hinglish",
+    "description": "Roman Hinglish on CPU. Small and fast.",
+    "engine": "transformers",
+    "repository": "abhishekgautamm/whisper-base-hinglish",
+    "revision": "c780320f133e2dffccaa95275716506ec3441e89",
+    "files": [
+      {
+        "filename": "added_tokens.json",
+        "size": 36213,
+        "sha256": "8a5856a00b438f6fc40d2c6d9d93fea54f2c169bdc817a58d1feddb9ac96302e"
+      },
+      {
+        "filename": "config.json",
+        "size": 1267,
+        "sha256": "f26477062365ceac66609b57c054c74d51903accc5577942651306c44637b1ac"
+      },
+      {
+        "filename": "generation_config.json",
+        "size": 2891,
+        "sha256": "3df1196ddd78223a17242c20ea6ab71b96894254db604aa63c5ee20d7d7a8b29"
+      },
+      {
+        "filename": "merges.txt",
+        "size": 493869,
+        "sha256": "2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6"
+      },
+      {
+        "filename": "model.safetensors",
+        "size": 290403936,
+        "sha256": "9a8ebe03ab89ffc610ca0d724fcaa68ef229b32f1cfa2e766f58eac45019741c"
+      },
+      {
+        "filename": "normalizer.json",
+        "size": 54408,
+        "sha256": "6c40cc36b4bb9c5aa8be0ff9023ea4e78a3ab718b3490a1d9cd3cb7ec56f130f"
+      },
+      {
+        "filename": "preprocessor_config.json",
+        "size": 339,
+        "sha256": "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d"
+      },
+      {
+        "filename": "special_tokens_map.json",
+        "size": 2333,
+        "sha256": "aa84bd013194e2bf2450397e49e656d8b8d9e1f971c0f1702409870b2cf14106"
+      },
+      {
+        "filename": "tokenizer.json",
+        "size": 3930494,
+        "sha256": "7b469ff15eb7816315aa45eec391f5943d639b9d73d110f5c003df5192fd54e3"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "size": 295703,
+        "sha256": "f46e9819a8910572da1b528afde146a56c63068e1a130ffc66f7b5315093b0e1"
+      },
+      {
+        "filename": "vocab.json",
+        "size": 835550,
+        "sha256": "8f680bba319e01a653d2e8a5dbc17a9157179e0576e6ce74ce0c06356c6e24f9"
+      }
+    ],
+    "languages": [
+      "hi",
+      "en"
+    ]
+  },
+  {
+    "id": "whisper-tiny-hinglish",
+    "name": "Whisper Tiny Hinglish",
+    "description": "Roman Hinglish on CPU. Smallest Whisper option.",
+    "engine": "transformers",
+    "repository": "abhishekgautamm/whisper-tiny-hinglish-v2",
+    "revision": "751d7195b01410fa6c614daf8f37775cdbd27317",
+    "files": [
+      {
+        "filename": "added_tokens.json",
+        "size": 36213,
+        "sha256": "8a5856a00b438f6fc40d2c6d9d93fea54f2c169bdc817a58d1feddb9ac96302e"
+      },
+      {
+        "filename": "config.json",
+        "size": 1267,
+        "sha256": "0b7a31dde580f02cf7ae839f98d967e2cdfe68b93158810bab5813e892f18816"
+      },
+      {
+        "filename": "generation_config.json",
+        "size": 2831,
+        "sha256": "7ff31af6184026184cc546f339a5458339fa7ceeedc64a685b9807a19c7d21f4"
+      },
+      {
+        "filename": "merges.txt",
+        "size": 493869,
+        "sha256": "2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6"
+      },
+      {
+        "filename": "model.safetensors",
+        "size": 151061672,
+        "sha256": "0afe1a84bab0415bbfec42e6e6ce90fb52e1af99af4091a2d6a1067a932e27de"
+      },
+      {
+        "filename": "normalizer.json",
+        "size": 54408,
+        "sha256": "6c40cc36b4bb9c5aa8be0ff9023ea4e78a3ab718b3490a1d9cd3cb7ec56f130f"
+      },
+      {
+        "filename": "preprocessor_config.json",
+        "size": 339,
+        "sha256": "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d"
+      },
+      {
+        "filename": "special_tokens_map.json",
+        "size": 2333,
+        "sha256": "aa84bd013194e2bf2450397e49e656d8b8d9e1f971c0f1702409870b2cf14106"
+      },
+      {
+        "filename": "tokenizer.json",
+        "size": 3930494,
+        "sha256": "7b469ff15eb7816315aa45eec391f5943d639b9d73d110f5c003df5192fd54e3"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "size": 295703,
+        "sha256": "f46e9819a8910572da1b528afde146a56c63068e1a130ffc66f7b5315093b0e1"
+      },
+      {
+        "filename": "vocab.json",
+        "size": 835550,
+        "sha256": "8f680bba319e01a653d2e8a5dbc17a9157179e0576e6ce74ce0c06356c6e24f9"
+      }
+    ],
+    "languages": [
+      "hi",
+      "en"
+    ]
+  },
+  {
+    "id": "oriserve-apex",
+    "name": "Oriserve Apex",
+    "description": "Whisper Large v3 Turbo, Roman Hinglish. Transcribes after recording.",
+    "engine": "transformers",
+    "repository": "Oriserve/Whisper-Hindi2Hinglish-Apex",
+    "revision": "f3214eed20b4e4d4144e739982d911f87b9cb223",
+    "files": [
+      {
+        "filename": "added_tokens.json",
+        "size": 34648,
+        "sha256": "3c51f66c4c21f9e126970078f11ae77a78c74aee8df606ee9daba86e467108e0"
+      },
+      {
+        "filename": "config.json",
+        "size": 1194,
+        "sha256": "14209b98fb68fc127201bbfebd57cc9f834b0f1a0d0d463a561c8051800af9f4"
+      },
+      {
+        "filename": "generation_config.json",
+        "size": 3584,
+        "sha256": "ab32c08bdb83e3ce745c1dc72700b1d7d990aed2b7180a861177d826881061b1"
+      },
+      {
+        "filename": "merges.txt",
+        "size": 493869,
+        "sha256": "2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6"
+      },
+      {
+        "filename": "model.safetensors",
+        "size": 1617825448,
+        "sha256": "5560830fe8fa09b8cdf1b5926d0cc39a2586eadaad685d809e156432c4ebca80"
+      },
+      {
+        "filename": "normalizer.json",
+        "size": 52666,
+        "sha256": "bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd"
+      },
+      {
+        "filename": "preprocessor_config.json",
+        "size": 357,
+        "sha256": "654cf18d3e163b948ceaf9766da56ce0b52de265d58673cf61c9376f126bd499"
+      },
+      {
+        "filename": "special_tokens_map.json",
+        "size": 2186,
+        "sha256": "baea4ea09372eb4fca86b4e4346139fd73cb807d5087e9de0948e971739c3e74"
+      },
+      {
+        "filename": "tokenizer.json",
+        "size": 3930645,
+        "sha256": "5c1bf30c9e716e1477bedef846b01be0013daecb89e9e3ef7ab89b23c178df1b"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "size": 282873,
+        "sha256": "3c75940dfce3a294fca7041a5faff011677f1b68fa85e47511bb8cf6dccaded6"
+      },
+      {
+        "filename": "vocab.json",
+        "size": 835528,
+        "sha256": "6788c80b082e9b0d1393147d3a3e62ba19285ac0c82ace8e5ef00f37ead58971"
+      }
+    ],
+    "languages": [
+      "hi",
+      "en"
+    ]
+  },
+  {
+    "id": "oriserve-prime",
+    "name": "Oriserve Prime",
+    "description": "Whisper Large v3, Roman Hinglish. Large download, can take minutes on CPU.",
+    "engine": "transformers",
+    "repository": "Oriserve/Whisper-Hindi2Hinglish-Prime",
+    "revision": "4edf7b8291f950e3ac4f32bdacb38c46800e77dc",
+    "files": [
+      {
+        "filename": "added_tokens.json",
+        "size": 34648,
+        "sha256": "3c51f66c4c21f9e126970078f11ae77a78c74aee8df606ee9daba86e467108e0"
+      },
+      {
+        "filename": "config.json",
+        "size": 1200,
+        "sha256": "10bda9551ad08c687631924c4350de21124e48331b2d05f9dbf68ca91e49b2c6"
+      },
+      {
+        "filename": "generation_config.json",
+        "size": 3584,
+        "sha256": "1f977216ba957aef95e72a5bb8870f195a1aa063aff9c3a715cc0ef7c047adf3"
+      },
+      {
+        "filename": "merges.txt",
+        "size": 493869,
+        "sha256": "2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6"
+      },
+      {
+        "filename": "model-00001-of-00002.safetensors",
+        "size": 4993448880,
+        "sha256": "d5818bf9b2f8391fd7758c31373e6756f344c01690087fdb90bca0ace4ff3a42"
+      },
+      {
+        "filename": "model-00002-of-00002.safetensors",
+        "size": 1180663192,
+        "sha256": "cc5b5f7e6931f295587ff772423e810edf976f2e625a652138d830b4423c3b97"
+      },
+      {
+        "filename": "model.safetensors.index.json",
+        "size": 111598,
+        "sha256": "42cd1e689ab096987f668b944b9440547114e00ecfe49304e3bc70167234d5b3"
+      },
+      {
+        "filename": "preprocessor_config.json",
+        "size": 340,
+        "sha256": "7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711"
+      },
+      {
+        "filename": "special_tokens_map.json",
+        "size": 2040,
+        "sha256": "edd2d91e2d2fcd83bfe2cff3091bed84bbe71bce707bd25bd0d362dc228dd165"
+      },
+      {
+        "filename": "tokenizer.json",
+        "size": 3930645,
+        "sha256": "5c1bf30c9e716e1477bedef846b01be0013daecb89e9e3ef7ab89b23c178df1b"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "size": 282803,
+        "sha256": "67026890fa20ae216a8d0a0045838e6ed3e2120b32d195bf01bc2cddd06cb23a"
+      },
+      {
+        "filename": "vocab.json",
+        "size": 1036558,
+        "sha256": "e2aa043ef015641d363d8288e7c241c85e36a5c761fb303598e0710233344387"
+      }
+    ],
+    "languages": [
+      "hi",
+      "en"
+    ]
+  },
+  {
     "id": "maya",
     "name": "Maya Transcribe",
     "description": "Hindi and English in mixed script. Transcribes after recording.",
@@ -41,6 +474,282 @@
         "filename": "tokenizer_config.json",
         "size": 998,
         "sha256": "945e980986de2ca7768f3326bfdbb4fbea3406f972b8ae0be233089f2b253c11"
+      }
+    ],
+    "languages": [
+      "hi",
+      "en"
+    ]
+  },
+  {
+    "id": "srota",
+    "name": "Srota",
+    "description": "Qwen3-ASR Hinglish, Hindi in Devanagari and English in Latin. Transcribes after recording.",
+    "engine": "transformers",
+    "repository": "moorlee/qwen3-asr-0.6b-hinglish",
+    "revision": "188ae2b61f932feb998e3b3c7a868e927a467031",
+    "files": [
+      {
+        "filename": "added_tokens.json",
+        "size": 1566,
+        "sha256": "de40784677cbd1843cabe5fbee078c7e042cd0b62155f0810af5a13842e5722a"
+      },
+      {
+        "filename": "chat_template.json",
+        "size": 1161,
+        "sha256": "75a8cfca24f00de72d796fbfed6858fc9614ef3dabd8696684cc3bc03a9c58ff"
+      },
+      {
+        "filename": "config.json",
+        "size": 5871,
+        "sha256": "bb87b35c4e6a819686a531c39afe7cbce3b96beca395c02493dd2638a3c9f6af"
+      },
+      {
+        "filename": "generation_config.json",
+        "size": 131,
+        "sha256": "ebfc270f9b6fa54f4ff848905ee717431bf5caa03673b787a3bb425537d02e51"
+      },
+      {
+        "filename": "merges.txt",
+        "size": 1671853,
+        "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+      },
+      {
+        "filename": "model.safetensors",
+        "size": 1564926456,
+        "sha256": "87dfcb5780623483746dddf5121ec0f324e7bf40b1938628b0102d868eb330a0"
+      },
+      {
+        "filename": "preprocessor_config.json",
+        "size": 330,
+        "sha256": "45e120a4eda2c20c5d7f2ea9354e63536bf35e27aa573fb7cdf78017b378770d"
+      },
+      {
+        "filename": "special_tokens_map.json",
+        "size": 1008,
+        "sha256": "7b376c510ccf9d88bb9bbee41dfc5052122e16e0dec1124a8d8983c59259a9f3"
+      },
+      {
+        "filename": "tokenizer.json",
+        "size": 11429377,
+        "sha256": "bd2a97b55c8f7f9c328c73ee9b9178771037e9f566dfca8e238a063d41cbac92"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "size": 12517,
+        "sha256": "7f335cbd3b6f1036808e23613c1c1919f8d5570c11cb55420e5094e036f45669"
+      },
+      {
+        "filename": "vocab.json",
+        "size": 2776833,
+        "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+      }
+    ],
+    "languages": [
+      "hi",
+      "en"
+    ]
+  },
+  {
+    "id": "srota-conv",
+    "name": "Srota-Conv",
+    "description": "Qwen3-ASR conversational Hinglish, mixed script. Transcribes after recording.",
+    "engine": "transformers",
+    "repository": "moorlee/qwen3-asr-0.6b-hinglish-hiacc-v1",
+    "revision": "b6d7a400e653326e963d81abd50fdbbd8a851146",
+    "files": [
+      {
+        "filename": "added_tokens.json",
+        "size": 1566,
+        "sha256": "de40784677cbd1843cabe5fbee078c7e042cd0b62155f0810af5a13842e5722a"
+      },
+      {
+        "filename": "chat_template.json",
+        "size": 1161,
+        "sha256": "75a8cfca24f00de72d796fbfed6858fc9614ef3dabd8696684cc3bc03a9c58ff"
+      },
+      {
+        "filename": "config.json",
+        "size": 5871,
+        "sha256": "bb87b35c4e6a819686a531c39afe7cbce3b96beca395c02493dd2638a3c9f6af"
+      },
+      {
+        "filename": "generation_config.json",
+        "size": 131,
+        "sha256": "ebfc270f9b6fa54f4ff848905ee717431bf5caa03673b787a3bb425537d02e51"
+      },
+      {
+        "filename": "merges.txt",
+        "size": 1671853,
+        "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+      },
+      {
+        "filename": "model.safetensors",
+        "size": 1564926456,
+        "sha256": "e28aca014f1fecaf2dbd21d8572c4daf32bf8d6b237a6492dea8873ee462b888"
+      },
+      {
+        "filename": "preprocessor_config.json",
+        "size": 330,
+        "sha256": "45e120a4eda2c20c5d7f2ea9354e63536bf35e27aa573fb7cdf78017b378770d"
+      },
+      {
+        "filename": "special_tokens_map.json",
+        "size": 1008,
+        "sha256": "7b376c510ccf9d88bb9bbee41dfc5052122e16e0dec1124a8d8983c59259a9f3"
+      },
+      {
+        "filename": "tokenizer.json",
+        "size": 11429377,
+        "sha256": "bd2a97b55c8f7f9c328c73ee9b9178771037e9f566dfca8e238a063d41cbac92"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "size": 12517,
+        "sha256": "7f335cbd3b6f1036808e23613c1c1919f8d5570c11cb55420e5094e036f45669"
+      },
+      {
+        "filename": "vocab.json",
+        "size": 2776833,
+        "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+      }
+    ],
+    "languages": [
+      "hi",
+      "en"
+    ]
+  },
+  {
+    "id": "srota-tutorial",
+    "name": "Srota-Tutorial",
+    "description": "Qwen3-ASR tutorial Hinglish, mixed script. Transcribes after recording.",
+    "engine": "transformers",
+    "repository": "moorlee/qwen3-asr-0.6b-hinglish-openslr104-v2",
+    "revision": "7059d2e18be4db65667032d07adc2c969a4eeb17",
+    "files": [
+      {
+        "filename": "added_tokens.json",
+        "size": 1566,
+        "sha256": "de40784677cbd1843cabe5fbee078c7e042cd0b62155f0810af5a13842e5722a"
+      },
+      {
+        "filename": "chat_template.json",
+        "size": 1161,
+        "sha256": "75a8cfca24f00de72d796fbfed6858fc9614ef3dabd8696684cc3bc03a9c58ff"
+      },
+      {
+        "filename": "config.json",
+        "size": 5871,
+        "sha256": "bb87b35c4e6a819686a531c39afe7cbce3b96beca395c02493dd2638a3c9f6af"
+      },
+      {
+        "filename": "generation_config.json",
+        "size": 131,
+        "sha256": "ebfc270f9b6fa54f4ff848905ee717431bf5caa03673b787a3bb425537d02e51"
+      },
+      {
+        "filename": "merges.txt",
+        "size": 1671853,
+        "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+      },
+      {
+        "filename": "model.safetensors",
+        "size": 1564926456,
+        "sha256": "13c3977186ca24bfe902c6f305ae0e21a11c61fc07612a3f3cfb98424fb904fe"
+      },
+      {
+        "filename": "preprocessor_config.json",
+        "size": 330,
+        "sha256": "45e120a4eda2c20c5d7f2ea9354e63536bf35e27aa573fb7cdf78017b378770d"
+      },
+      {
+        "filename": "special_tokens_map.json",
+        "size": 1008,
+        "sha256": "7b376c510ccf9d88bb9bbee41dfc5052122e16e0dec1124a8d8983c59259a9f3"
+      },
+      {
+        "filename": "tokenizer.json",
+        "size": 11429377,
+        "sha256": "bd2a97b55c8f7f9c328c73ee9b9178771037e9f566dfca8e238a063d41cbac92"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "size": 12517,
+        "sha256": "7f335cbd3b6f1036808e23613c1c1919f8d5570c11cb55420e5094e036f45669"
+      },
+      {
+        "filename": "vocab.json",
+        "size": 2776833,
+        "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+      }
+    ],
+    "languages": [
+      "hi",
+      "en"
+    ]
+  },
+  {
+    "id": "voxecho",
+    "name": "VoxEcho 0.8B",
+    "description": "Hindi and dual-script Hinglish. Transcribes after recording.",
+    "engine": "transformers",
+    "repository": "shujaAK/voxecho-0.8b",
+    "revision": "6e588545f582b9b02338765d894ad37d4e16ec70",
+    "files": [
+      {
+        "filename": "added_tokens.json",
+        "size": 1566,
+        "sha256": "de40784677cbd1843cabe5fbee078c7e042cd0b62155f0810af5a13842e5722a"
+      },
+      {
+        "filename": "chat_template.jinja",
+        "size": 1099,
+        "sha256": "a103579066642f0e035873f12de6046a1bbc909a7a2833732fda9fd6bc7c528d"
+      },
+      {
+        "filename": "config.json",
+        "size": 5817,
+        "sha256": "fc6ea31d0f59097f32526d009c70d2b7210ba629a445512bdd38712c73bb7bd9"
+      },
+      {
+        "filename": "generation_config.json",
+        "size": 166,
+        "sha256": "6c08a40147f01064958907e6d37bfa6cbd10676632f28f2f078e7954db1914df"
+      },
+      {
+        "filename": "merges.txt",
+        "size": 1671853,
+        "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"
+      },
+      {
+        "filename": "model.safetensors",
+        "size": 1564925848,
+        "sha256": "328e0425990e18344d6fbf24497ee0d7364e23e68b87179203402dd8bab112ef"
+      },
+      {
+        "filename": "preprocessor_config.json",
+        "size": 357,
+        "sha256": "0443a40d411d3caad769e7b59971fa6eae75926ed4b7e337e60da909eb38c1f7"
+      },
+      {
+        "filename": "special_tokens_map.json",
+        "size": 1008,
+        "sha256": "7b376c510ccf9d88bb9bbee41dfc5052122e16e0dec1124a8d8983c59259a9f3"
+      },
+      {
+        "filename": "tokenizer.json",
+        "size": 11429544,
+        "sha256": "63f8e35e911612f1266ae056e69efc7eebeed90a3517fd3ca08937ce1c0e5e43"
+      },
+      {
+        "filename": "tokenizer_config.json",
+        "size": 12517,
+        "sha256": "7f335cbd3b6f1036808e23613c1c1919f8d5570c11cb55420e5094e036f45669"
+      },
+      {
+        "filename": "vocab.json",
+        "size": 2776833,
+        "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
       }
     ],
     "languages": [
@@ -227,6 +936,37 @@
     "languages": [
       "hi",
       "en"
+    ]
+  },
+  {
+    "id": "sravaani-live",
+    "name": "SraVaani 0.5 Live",
+    "description": "IISc \u00b7 Streaming Indic speech, Hindi in Devanagari. Community INT8 export.",
+    "engine": "sherpa",
+    "repository": "mobilebytesensei/betterflow-sravaani-streaming-onnx",
+    "revision": "e83f93fdc4873ff568f11c9022ed2c732957986d",
+    "files": [
+      {
+        "filename": "model-la13.onnx",
+        "size": 658699885,
+        "sha256": "2faf035b88bb5297b31dc700818f53a09f4a3250efac3fc53a22d544524e1287"
+      },
+      {
+        "filename": "tokens.txt",
+        "size": 68907,
+        "sha256": "4febd6ca726ff72bcf14773b25664f424c0ff41e4f60c5537688aaa2e6b40b4f"
+      }
+    ],
+    "languages": [
+      "hi",
+      "bn",
+      "gu",
+      "kn",
+      "ml",
+      "mr",
+      "pa",
+      "ta",
+      "te"
     ]
   },
   {

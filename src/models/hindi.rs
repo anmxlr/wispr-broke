@@ -345,7 +345,7 @@ mod tests {
     fn catalog_is_pinned_and_hindi_selection_requires_complete_files() {
         let root = env::temp_dir().join(format!("hindi-test-{}", std::process::id()));
         let catalog = entries(&root);
-        assert_eq!(catalog.len(), 7);
+        assert_eq!(catalog.len(), 19);
         for m in catalog {
             assert_eq!(m.revision.len(), 40);
             assert!(!m.files.is_empty());

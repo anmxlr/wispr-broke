@@ -63,10 +63,17 @@ def sravaani(folder, np):
 def load(key, folder):
     import numpy as np
 
-    if key in ("akshar", "lite"):
+    if key in ("akshar", "lite", "whistle-hinglish"):
         from needle import Whistle
-        model = Whistle(str(folder / ("akshar-v4.cact" if key == "akshar" else "akshar-lite-v4.cact")))
-        return lambda samples: model.transcribe(samples, language="hi")["text"]
+        filename = {
+            "akshar": "akshar-v4.cact",
+            "lite": "akshar-lite-v4.cact",
+            "whistle-hinglish": "whistle_hinglish_cq4.cact",
+        }[key]
+        model = Whistle(str(folder / filename))
+        # Romanized Hinglish was trained under Whistle's English language tag.
+        language = "en" if key == "whistle-hinglish" else "hi"
+        return lambda samples: model.transcribe(samples, language=language)["text"]
     if key == "indic":
         import sherpa_onnx
         model = sherpa_onnx.OfflineRecognizer.from_nemo_ctc(
@@ -79,25 +86,47 @@ def load(key, folder):
             model.decode_stream(stream)
             return stream.result.text
         return decode
+    if key == "sravaani-live":
+        import sherpa_onnx
+        model = sherpa_onnx.OnlineRecognizer.from_nemo_ctc(
+            model=str(folder / "model-la13.onnx"),
+            tokens=str(folder / "tokens.txt"), num_threads=4,
+            enable_endpoint_detection=False)
+
+        def decode(samples):
+            stream = model.create_stream()
+            stream.accept_waveform(16000, samples)
+            # The cache-aware export never decodes the trailing partial chunk;
+            # pad with silence or the final words are lost.
+            stream.accept_waveform(16000, np.zeros(16000 * 13 // 10, np.float32))
+            stream.input_finished()
+            while model.is_ready(stream):
+                model.decode_stream(stream)
+            result = model.get_result(stream)
+            return result.text if hasattr(result, "text") else result
+        return decode
     if key == "sravaani":
         return sravaani(folder, np)
 
     import torch
     # Avoid oversubscribing the CPU between short dictation chunks.
     torch.set_num_threads(min(4, torch.get_num_threads()))
-    if key == "maya":
+    if key in ("maya", "srota", "srota-conv", "srota-tutorial", "voxecho"):
         from transformers import AutoProcessor, AutoModelForMultimodalLM
         processor = AutoProcessor.from_pretrained(folder, local_files_only=True)
         model = AutoModelForMultimodalLM.from_pretrained(folder, local_files_only=True).eval()
+        # Maya is script-conditioned by prompt. Srota and VoxEcho were trained
+        # with the language-agnostic prefix, so no language hint is passed.
+        options = {"language": "Hindi", "prompt": "style: mixed"} if key == "maya" else {}
 
         @torch.inference_mode()
-        def maya(samples):
+        def qwen_asr(samples):
             inputs = processor.apply_transcription_request(
-                audio=samples, language="Hindi", prompt="style: mixed").to(model.device, model.dtype)
+                audio=samples, **options).to(model.device, model.dtype)
             ids = model.generate(**inputs, max_new_tokens=512, do_sample=False)
             return processor.decode(ids[:, inputs["input_ids"].shape[1]:],
                                     return_format="transcription_only")[0]
-        return maya
+        return qwen_asr
 
     from transformers import WhisperProcessor, WhisperForConditionalGeneration
     processor = WhisperProcessor.from_pretrained(folder, local_files_only=True)
@@ -105,7 +134,10 @@ def load(key, folder):
     # emulated on many Windows CPUs and can exceed the worker timeout.
     model = WhisperForConditionalGeneration.from_pretrained(
         folder, local_files_only=True, dtype=torch.float32).eval()
-    options = {"language": "hi", "task": "transcribe"}
+    # Roman Hinglish Whisper fine-tunes emit Latin text under the English token.
+    roman = key in ("hinglish-small-roman", "oriserve-swift", "oriserve-apex",
+                    "oriserve-prime", "whisper-base-hinglish", "whisper-tiny-hinglish")
+    options = {"language": "en" if roman else "hi", "task": "transcribe"}
     if key == "trelis":
         tok = processor.tokenizer
         prompt = tok.convert_tokens_to_ids(["<|startoftranscript|>", "<|hi|>"])
@@ -136,7 +168,9 @@ def serve(key):
                 decode = load(key, Path(request["Load"]["path"]).parent)
                 response = {"Loaded": {"capabilities": {
                     "supports_streaming": False,
-                    "batch_only": key in ("maya", "zero", "trelis"),
+                    "batch_only": key in ("maya", "zero", "trelis", "hinglish-small-roman",
+                                          "oriserve-apex", "oriserve-prime", "srota",
+                                          "srota-conv", "srota-tutorial", "voxecho"),
                 }}}
             elif "Run" in request:
                 import numpy as np
