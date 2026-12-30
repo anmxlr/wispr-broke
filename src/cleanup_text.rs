@@ -125,3 +125,66 @@ pub fn rewrite(
     preview(&output);
     Ok(output)
 }
+
+// A bounded, recording-local memo for complete, validated cleanup pieces.
+// Do not hold a lock during inference or reuse a partial prefix as final text.
+#[derive(Default, Clone)]
+pub struct Pieces(std::sync::Arc<std::sync::Mutex<std::collections::VecDeque<(String, String)>>>);
+impl Pieces {
+    pub fn resolve(
+        &self,
+        text: &str,
+        retry: bool,
+        generate: impl FnOnce() -> Result<String>,
+    ) -> Result<String> {
+        if retry {
+            return generate();
+        }
+        if let Ok(cache) = self.0.lock()
+            && let Some((_, answer)) = cache.iter().find(|(source, _)| source == text)
+        {
+            return Ok(answer.clone());
+        }
+        let answer = generate()?;
+        if let Ok(mut cache) = self.0.lock() {
+            if cache.len() >= 32 {
+                cache.pop_front();
+            }
+            cache.push_back((text.to_owned(), answer.clone()));
+        }
+        Ok(answer)
+    }
+}
+
+#[cfg(test)]
+mod piece_tests {
+    use super::*;
+    #[test]
+    fn changing_the_tail_only_rewrites_that_piece() {
+        let memo = Pieces::default();
+        let mut calls = vec![];
+        for raw in ["hello\nwor", "hello\nworld"] {
+            let out = rewrite(
+                raw,
+                |_| {},
+                |part, retry, _| {
+                    memo.resolve(part, retry, || {
+                        calls.push(part.to_owned());
+                        Ok(part.to_uppercase())
+                    })
+                },
+            )
+            .unwrap();
+            assert_eq!(out, raw.to_uppercase());
+        }
+        assert_eq!(calls, ["hello", "wor", "world"]);
+        assert!(
+            memo.resolve("hello", true, || anyhow::bail!("must retry"))
+                .is_err()
+        );
+        assert!(
+            memo.resolve("Hello", false, || anyhow::bail!("case changed"))
+                .is_err()
+        );
+    }
+}

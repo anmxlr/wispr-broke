@@ -33,6 +33,27 @@ pub struct Recognition {
     pub audio: Vec<f32>,
 }
 
+// A slow inference or cold model can leave many queued microphone frames.
+// Drain already available audio without waiting to fill a larger packet.
+pub fn live_packets(
+    rx: std::sync::mpsc::Receiver<crate::audio::AudioPacket>,
+) -> impl Iterator<Item = crate::audio::AudioPacket> {
+    std::iter::from_fn(move || {
+        let mut packet = rx.recv().ok()?;
+        while let Ok(samples) = &mut packet {
+            if samples.len() >= crate::audio::RATE / 2 {
+                break;
+            }
+            match rx.try_recv() {
+                Ok(Ok(more)) => samples.extend(more),
+                Ok(Err(err)) => return Some(Err(err)),
+                Err(_) => break,
+            }
+        }
+        Some(packet)
+    })
+}
+
 impl Service {
     pub fn start() -> Result<Self> {
         Ok(Self {
@@ -185,6 +206,38 @@ pub struct Engine {
     preferences: crate::preferences::Preferences,
 }
 
+#[derive(Default)]
+struct Utterance {
+    audible: bool,
+    total: usize,
+    quiet: usize,
+}
+impl Utterance {
+    fn observe(&mut self, pcm: &[f32]) {
+        self.total += pcm.len();
+        self.audible |= pcm.iter().any(|s| s.abs() >= 0.005);
+        self.quiet = match pcm.iter().rposition(|s| s.abs() >= 0.001) {
+            Some(i) => pcm.len() - i - 1,
+            None => self.quiet + pcm.len(),
+        }
+    }
+    fn paused(&self) -> bool {
+        self.audible
+            && self.total >= crate::audio::RATE * 3 / 4
+            && self.quiet >= crate::audio::RATE * 220 / 1000
+    }
+}
+fn append_utterance(out: &mut String, part: &str) {
+    let part = part.trim();
+    if part.is_empty() {
+        return;
+    }
+    if !out.is_empty() {
+        out.push(' ');
+    }
+    out.push_str(part);
+}
+
 impl Engine {
     pub fn transcribe(
         &mut self,
@@ -216,25 +269,54 @@ impl Engine {
             );
         }
         self.begin_stream()?;
-        let mut audible = false;
+        let vad = self.preferences.voice_activity_detection;
+        let can_pause = self.unified && vad && self.preferences.long_audio_chunking;
+        let mut committed = String::new();
+        let mut active = true;
+        let mut segment = Utterance::default();
         let mut previous = None;
         for packet in packets {
             let samples = packet?;
-            audible |= samples.iter().any(|sample| sample.abs() >= 0.005);
-            if let Some(preview) = self.feed(&samples)?
-                && previous.as_ref() != Some(&preview)
-            {
+            if !active {
+                if samples.iter().all(|v| v.abs() < 0.001) {
+                    continue;
+                }
+                self.begin_stream()?;
+                active = true;
+                segment = Utterance::default();
+            }
+            segment.observe(&samples);
+            if let Some(mut preview) = self.feed(&samples)? {
+                if !committed.is_empty() {
+                    preview.settled.insert(0, ' ');
+                    preview.settled.insert_str(0, &committed);
+                }
+                if previous.as_ref() != Some(&preview) {
+                    previous = Some(preview.clone());
+                    update(preview);
+                }
+            }
+            // Close a complete utterance while the shortcut is still held. A
+            // subsequent utterance starts a new stream, never a second paste.
+            if can_pause && segment.paused() {
+                let text = self.finish()?;
+                active = false;
+                append_utterance(&mut committed, &text);
+                let preview = Preview {
+                    settled: committed.clone(),
+                    pending: String::new(),
+                };
                 previous = Some(preview.clone());
                 update(preview);
             }
         }
-        // Finalize even silence so the cached engine has no active stream on reuse.
-        let text = self.finish()?;
-        Ok(if audible || !self.preferences.voice_activity_detection {
-            text
-        } else {
-            String::new()
-        })
+        if active {
+            let text = self.finish()?;
+            if segment.audible || !vad {
+                append_utterance(&mut committed, &text);
+            }
+        }
+        Ok(committed)
     }
 
     pub fn open(worker: &Path, model: &Path) -> Result<(Self, bool)> {
@@ -509,6 +591,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn early_finalize_needs_a_continuous_quiet_tail_and_real_speech() {
+        use crate::audio::RATE;
+        let mut u = Utterance::default();
+        u.observe(&vec![0.; RATE]);
+        assert!(!u.paused());
+        u.observe(&vec![0.1; RATE]);
+        u.observe(&vec![0.; RATE / 5]);
+        assert!(!u.paused());
+        u.observe(&[0.002]);
+        u.observe(&vec![0.; RATE / 5]);
+        assert!(!u.paused());
+        u.observe(&vec![0.; RATE / 50]);
+        assert!(u.paused());
+        let mut text = String::new();
+        for part in ["first", "", " second "] {
+            append_utterance(&mut text, part);
+        }
+        assert_eq!(text, "first second");
+    }
+    #[test]
+    fn queued_frames_are_drained_in_order_and_capture_errors_survive() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Ok(vec![1.0])).unwrap();
+        tx.send(Ok(vec![2.0, 3.0])).unwrap();
+        let mut packets = live_packets(rx);
+        assert_eq!(packets.next().unwrap().unwrap(), [1.0, 2.0, 3.0]);
+        tx.send(Err(anyhow::anyhow!("microphone"))).unwrap();
+        drop(tx);
+        assert!(packets.next().unwrap().is_err());
+        assert!(packets.next().is_none());
+    }
+
+    #[test]
     fn language_hints_use_supported_codes_only() {
         let supported = ["hi-IN", "en-US", "no", "tl", "jw", "iw"].map(String::from);
         for (pref, expected) in [
@@ -526,6 +641,74 @@ mod tests {
     }
 
     #[cfg(windows)]
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "Requires installed speech and cleanup models and 16kHz mono WISPR_TEST_PCM"]
+    fn local_release_to_ready() {
+        use crate::{
+            enhancer::{Enhancer, Lookahead, Service as Cleanup},
+            voice_commands::Formatter,
+        };
+        use std::time::Instant;
+        let settings = crate::settings::Settings::load().unwrap();
+        let pcm = std::fs::read(std::env::var_os("WISPR_TEST_PCM").unwrap()).unwrap();
+        let samples = pcm
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect::<Vec<_>>();
+        let worker =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("engine/bin/wispr-broke-stt-worker.exe");
+        let (mut engine, streaming) = Engine::open(&worker, &settings.speech_path()).unwrap();
+        engine.preferences = settings.preferences.clone();
+        let formatter = Formatter::for_dictation(&settings.preferences, &settings.root);
+        let service = Cleanup::start().unwrap();
+        let model = Enhancer::configured(&settings);
+        service
+            .run(model.clone(), "please warm the model".into(), |_| {})
+            .unwrap();
+        let ahead = Lookahead::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let producer = thread::spawn(move || {
+            let start = Instant::now();
+            for (i, part) in samples.chunks(crate::audio::CHUNK).enumerate() {
+                thread::sleep(
+                    Duration::from_millis(20 * (i as u64 + 1)).saturating_sub(start.elapsed()),
+                );
+                tx.send(Ok(part.to_vec())).unwrap();
+            }
+            Instant::now()
+        });
+        let final_text = engine
+            .transcribe(streaming, live_packets(rx), |preview| {
+                let p = formatter.preview(preview);
+                ahead.update(
+                    &service,
+                    &model,
+                    format!("{}{}", p.settled, p.pending),
+                    p.pending.is_empty(),
+                );
+            })
+            .unwrap();
+        let released = producer.join().unwrap();
+        let formatted = formatter.finish(&final_text);
+        assert!(!formatted.text.is_empty());
+        let speech = released.elapsed();
+        let cached = ahead.finish(&formatted.text, |_| {});
+        let reused = cached.is_some();
+        let answer = cached.unwrap_or_else(|| {
+            service
+                .complete(&ahead, model, formatted.text.clone(), |_| {})
+                .unwrap()
+        });
+        assert!(!answer.trim().is_empty());
+        eprintln!(
+            "speech={speech:?} draft={reused} total={:?} accepted={}",
+            released.elapsed(),
+            formatted.accepts(&answer)
+        );
+    }
     #[test]
     #[ignore = "Requires a local speech model and WISPR_TEST_PCM (16 kHz mono f32)"]
     fn local_transcription_latency() {
@@ -568,8 +751,8 @@ mod tests {
                 .unwrap();
             let tail = start.elapsed().saturating_sub(elapsed(samples.len()));
             eprintln!(
-                "baseline={baseline} gpu={} first={first:?} tail={tail:?} text={result}",
-                engine.gpu
+                "streaming={streaming} unified={} baseline={baseline} gpu={} first={first:?} tail={tail:?} text={result}",
+                engine.unified, engine.gpu
             );
             assert!(!result.is_empty());
         }

@@ -300,23 +300,23 @@ struct Draft {
 }
 
 #[derive(Clone, Default)]
-pub struct Lookahead(std::sync::Arc<std::sync::Mutex<Option<Draft>>>);
+pub struct Lookahead(
+    std::sync::Arc<std::sync::Mutex<Option<Draft>>>,
+    cleanup_text::Pieces,
+);
 
 impl Lookahead {
-    pub fn update(&self, service: &Service, config: &Enhancer, raw: String) {
+    pub fn update(&self, service: &Service, config: &Enhancer, raw: String, settled: bool) {
         let Ok(mut slot) = self.0.lock() else { return };
         if slot.as_ref().is_some_and(|draft| draft.raw == raw) {
             return;
         }
         *slot = None;
         // Bound speculative work on long recordings.
-        if raw.trim().is_empty()
-            || raw.len() > 512
-            || raw != raw.trim()
-            || raw.contains(['\r', '\n'])
-        {
+        if raw.trim().is_empty() || raw.len() > 8192 {
             return;
         }
+        let pieces = self.1.clone();
         let (confirm, gate) = mpsc::channel::<PreviewCallback>();
         let (output, result) = mpsc::channel();
         let config = config.clone();
@@ -330,32 +330,42 @@ impl Lookahead {
             }
             // Confirmation skips the debounce. No draft can publish text until
             // recognition has finalized and the expanded input matches exactly.
-            let confirmed = match gate.recv_timeout(Duration::from_millis(300)) {
+            let delay = if settled {
+                Duration::ZERO
+            } else {
+                Duration::from_millis(90)
+            };
+            let confirmed = match gate.recv_timeout(delay) {
                 Ok(callback) => Some(callback),
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
             };
             let callback = std::cell::RefCell::new(confirmed);
-            let res = ready.generate(
+            let cancelled = || {
+                if callback.borrow().is_some() {
+                    return false;
+                }
+                match gate.try_recv() {
+                    Ok(preview) => {
+                        *callback.borrow_mut() = Some(preview);
+                        false
+                    }
+                    Err(mpsc::TryRecvError::Empty) => false,
+                    Err(mpsc::TryRecvError::Disconnected) => true,
+                }
+            };
+            let res = rewrite(
                 &input,
-                false,
                 |text| {
                     if let Some(preview) = callback.borrow_mut().as_mut() {
                         preview(text);
                     }
                 },
-                || {
-                    if callback.borrow().is_some() {
-                        return false;
-                    }
-                    match gate.try_recv() {
-                        Ok(preview) => {
-                            *callback.borrow_mut() = Some(preview);
-                            false
-                        }
-                        Err(mpsc::TryRecvError::Empty) => false,
-                        Err(mpsc::TryRecvError::Disconnected) => true,
-                    }
+                |part, retry, publish| {
+                    ensure!(!cancelled(), "Preview changed.");
+                    pieces.resolve(part, retry, || {
+                        ready.generate(part, retry, publish, cancelled)
+                    })
                 },
             );
             let _ = output.send(res);
@@ -409,13 +419,29 @@ impl Service {
         &self,
         enhancer: Enhancer,
         raw: String,
+        preview: impl FnMut(&str) + Send + 'static,
+    ) -> Result<String> {
+        self.complete(&Lookahead::default(), enhancer, raw, preview)
+    }
+
+    pub fn complete(
+        &self,
+        lookahead: &Lookahead,
+        enhancer: Enhancer,
+        raw: String,
         mut preview: impl FnMut(&str) + Send + 'static,
     ) -> Result<String> {
+        let pieces = lookahead.1.clone();
         let (sender, receiver) = std::sync::mpsc::channel();
         self.tasks
             .send(Box::new(move |cached| {
-                let result =
-                    prepare(cached, &enhancer).and_then(|ready| ready.run(&raw, &mut preview));
+                let result = prepare(cached, &enhancer).and_then(|ready| {
+                    rewrite(&raw, &mut preview, |part, retry, publish| {
+                        pieces.resolve(part, retry, || {
+                            ready.generate(part, retry, publish, || false)
+                        })
+                    })
+                });
                 // A rejected completion is a content problem. Keep the warm
                 // server. A broken connection gets one fresh process instead.
                 let result = match result {
@@ -877,8 +903,8 @@ mod tests {
             .unwrap();
         assert!(!normal.is_empty());
         let draft = Lookahead::default();
-        draft.update(&service, &enhancer, "wrong words".into());
-        draft.update(&service, &enhancer, raw.into());
+        draft.update(&service, &enhancer, "wrong words".into(), false);
+        draft.update(&service, &enhancer, raw.into(), false);
         // A FIFO barrier confirms that this draft has finished before finalization.
         let (tx, rx) = mpsc::channel();
         service
@@ -892,13 +918,13 @@ mod tests {
             .unwrap();
         eprintln!("Completed draft handoff: {:?}", start.elapsed());
         assert!(!done.is_empty());
-        draft.update(&service, &enhancer, raw.into());
+        draft.update(&service, &enhancer, raw.into(), false);
         assert!(
             draft
                 .finish("different", |_| panic!("stale draft published"))
                 .is_none()
         );
-        draft.update(&service, &enhancer, raw.into());
+        draft.update(&service, &enhancer, raw.into(), false);
         let start = Instant::now();
         assert!(draft.finish(raw, |_| {}).is_some());
         eprintln!("Immediate confirmation: {:?}", start.elapsed());

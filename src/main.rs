@@ -1413,14 +1413,20 @@ fn begin_session(
             let tentative = lookahead.clone();
             let preview_engine = enhancer.clone();
             let preview_service = cleanup_service.clone();
-            let result = speech_service.run(worker, model, audio_rx, preferences, move |text| {
-                let preview = live.preview(text);
-                if let Some(config) = &preview_engine {
-                    let raw = format!("{}{}", preview.settled, preview.pending);
-                    tentative.update(&preview_service, config, raw);
-                }
-                post(event_window, &preview_notify, id, Update::Partial(preview))
-            });
+            let result = speech_service.run(
+                worker,
+                model,
+                engine::live_packets(audio_rx),
+                preferences,
+                move |text| {
+                    let preview = live.preview(text);
+                    if let Some(config) = &preview_engine {
+                        let raw = format!("{}{}", preview.settled, preview.pending);
+                        tentative.update(&preview_service, config, raw, preview.pending.is_empty());
+                    }
+                    post(event_window, &preview_notify, id, Update::Partial(preview))
+                },
+            );
             recognize_stop.signal();
             let result = match capture.join() {
                 Ok(captured) => captured.and(result),
@@ -1464,7 +1470,7 @@ fn begin_session(
                 };
                 let result = match lookahead.finish(&text, publish.clone()) {
                     Some(cleaned) => Ok(cleaned),
-                    None => cleanup_service.run(enhancer, text.clone(), publish),
+                    None => cleanup_service.complete(&lookahead, enhancer, text.clone(), publish),
                 };
                 match result {
                     Ok(cleaned) => Transcript {
