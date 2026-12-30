@@ -154,7 +154,7 @@ impl Settings {
         let previous_data = previous
             .as_deref()
             .and_then(|bytes| serde_json::from_slice::<Value>(bytes).ok());
-        #[cfg(windows)]
+        #[cfg(all(windows, not(test)))]
         let startup_was_enabled = previous_data
             .as_ref()
             .and_then(|data| data["launchOnStartup"].as_bool())
@@ -172,7 +172,7 @@ impl Settings {
             let _ = fs::remove_file(staged);
             return Err(error.into());
         }
-        #[cfg(windows)]
+        #[cfg(all(windows, not(test)))]
         if startup_was_enabled != self.preferences.launch_on_startup
             && let Err(error) = crate::integration::startup(self.preferences.launch_on_startup)
         {
