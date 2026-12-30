@@ -232,6 +232,16 @@ mod cleanup_text;
 use cleanup_text::{CHUNK_BYTES, RETRY_BYTES};
 use cleanup_text::{Rejected, rewrite};
 
+fn cleanup_prompt(format: crate::models::CleanupPrompt, raw: &str, retry: bool) -> String {
+    let mut prompt = format.format(raw);
+    // On a rejected ChatML response, continue after a complete, empty block.
+    // No instruction or system message is added to the transcript.
+    if retry && format == crate::models::CleanupPrompt::Chatml {
+        prompt.push_str("<think>\n\n</think>\n\n");
+    }
+    prompt
+}
+
 impl Ready {
     fn run(&mut self, raw: &str, mut preview: impl FnMut(&str)) -> Result<String> {
         rewrite(raw, &mut preview, |part, retry, publish| {
@@ -247,7 +257,7 @@ impl Ready {
         mut cancelled: impl FnMut() -> bool,
     ) -> Result<String> {
         let body = serde_json::to_vec(&json!({
-            "prompt": self.prompt_format.format(raw),
+            "prompt": cleanup_prompt(self.prompt_format,raw,retry),
             "stream": true,
             "cache_prompt": false,
             "temperature": if retry { 0.0 } else { 0.1 },
@@ -659,6 +669,17 @@ fn request(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_chatml_retries_prefill_the_closed_block() {
+        use crate::models::CleanupPrompt::{Chatml, Legacy};
+        assert_eq!(cleanup_prompt(Legacy, "hi", true), Legacy.format("hi"));
+        assert_eq!(cleanup_prompt(Chatml, "hi", false), Chatml.format("hi"));
+        assert_eq!(
+            cleanup_prompt(Chatml, "hi", true),
+            Chatml.format("hi") + "<think>\n\n</think>\n\n"
+        );
+    }
 
     #[test]
     fn qwen_cleanup_hides_reasoning_and_handles_empty_markers() {

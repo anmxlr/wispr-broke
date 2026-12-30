@@ -18,15 +18,31 @@ impl std::error::Error for Rejected {}
 // Qwen emits a reasoning block before the answer, including blank lines.
 // Hide the entire block even while the response is still streaming.
 fn visible_text(reply: &str) -> Option<&str> {
+    const OPEN: &str = "<think>";
+    const CLOSE: &str = "</think>";
     let mut text = reply.trim_start();
-    if let Some(body) = text.strip_prefix("<think>") {
-        text = body.split_once("</think>")?.1.trim_start();
+    // ASCII folding preserves byte offsets, including for multilingual answers.
+    let lower = text.to_ascii_lowercase();
+    let mut remaining = lower.as_str();
+    while let Some(body) = remaining.strip_prefix(OPEN) {
+        let (reason, tail) = body.split_once(CLOSE)?;
+        if reason.contains(OPEN) {
+            return None;
+        }
+        remaining = tail.trim_start();
+        text = &text[text.len() - remaining.len()..];
     }
-    (!text.is_empty()
-        && !"<think>".starts_with(text)
-        && !text.contains("<think>")
-        && !text.contains("</think>"))
-    .then_some(text)
+    // Reject orphan tags and streaming fragments anywhere in the answer.
+    if remaining.is_empty()
+        || remaining.contains("<think")
+        || remaining.contains("</think")
+        || remaining.rfind('<').is_some_and(|i| {
+            OPEN.starts_with(&remaining[i..]) || CLOSE.starts_with(&remaining[i..])
+        })
+    {
+        return None;
+    }
+    Some(text)
 }
 
 #[cfg(windows)]
@@ -159,6 +175,48 @@ impl Pieces {
 #[cfg(test)]
 mod piece_tests {
     use super::*;
+    #[test]
+    fn incomplete_markers_are_never_accepted_even_for_short_input() {
+        for text in [
+            "<think>",
+            "</think>",
+            "Hi<think",
+            "Hi </thi",
+            "<think>x<think>y</think>Z",
+            "<THINK>unfinished",
+            "Hi<think>x</think>",
+            "<think>\n\n</think>",
+        ] {
+            assert!(checked_answer("hi", text).is_none());
+        }
+        assert_eq!(
+            checked_answer("hi", " <THINK>notes</THINK>\n<think></think>\nHi!"),
+            Some("Hi!")
+        );
+        assert_eq!(checked_answer("x", "x < 4"), Some("x < 4"));
+    }
+
+    #[test]
+    fn malformed_first_attempt_retries_without_publishing_the_block() {
+        let mut seen = vec![];
+        let mut flags = vec![];
+        let output = rewrite(
+            "hey",
+            |s| seen.push(s.to_owned()),
+            |source, retry, _| {
+                flags.push(retry);
+                let reply = if retry { "Hey!" } else { "<think>" };
+                checked_answer(source, reply)
+                    .map(str::to_owned)
+                    .ok_or_else(|| Rejected("no answer").into())
+            },
+        )
+        .unwrap();
+        assert_eq!(flags, [false, true]);
+        assert_eq!(output, "Hey!");
+        assert_eq!(seen, ["Hey!"]);
+    }
+
     #[test]
     fn changing_the_tail_only_rewrites_that_piece() {
         let memo = Pieces::default();

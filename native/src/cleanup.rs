@@ -29,6 +29,7 @@ fn run(
                 let mut child = Command::new(dir.join("wispr-cleanup"))
                     .arg(model)
                     .arg(match prompt {
+                        crate::models::CleanupPrompt::Chatml if retry => "chatml-retry",
                         crate::models::CleanupPrompt::Chatml => "chatml",
                         crate::models::CleanupPrompt::Legacy => "legacy",
                     })

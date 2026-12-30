@@ -11,9 +11,10 @@ int main(int argc, char **argv) {
     const bool meeting = std::string(argv[2]) == "meeting";
     const int budget = meeting ? 2048 : 512;
     if (input.empty() || input.size() > (meeting ? 14000 : 768)) return 1;
-    const auto prompt = meeting ? input : std::string(argv[2]) == "legacy"
+    auto prompt = meeting ? input : std::string(argv[2]) == "legacy"
         ? "<|user|>\n" + input + "<|im_end|>\n<|assistant|>\n"
         : "<|im_start|>user\n" + input + "<|im_end|>\n<|im_start|>assistant\n";
+    if (std::string(argv[2]) == "chatml-retry") prompt += "<think>\n\n</think>\n\n";
     llama_backend_init();
     auto params = llama_model_default_params();
     params.n_gpu_layers = 0;
