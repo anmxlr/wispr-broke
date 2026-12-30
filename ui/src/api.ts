@@ -32,6 +32,19 @@ export interface Preferences {
   autoSubmit: string;
   voiceActivityDetection: boolean;
   longAudioChunking: boolean;
+  voiceCommands?: {
+    enabled: boolean;
+    strict: boolean;
+    punctuation: boolean;
+    formatting: boolean;
+    editing: boolean;
+    capitalize: boolean;
+    spacing: boolean;
+    preview: boolean;
+    disabled: string[];
+    triggers: Record<string, string>;
+    custom: { phrase: string; replacement: string }[];
+  };
   snippets: { phrase: string; replacement: string }[];
   customWords: string[];
   appendTrailingSpace: boolean;

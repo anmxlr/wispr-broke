@@ -140,6 +140,35 @@ replacement, such as turning "my email" into an address, use a snippet.
 
 <img src="docs/screenshots/dictionary.png" width="520" alt="Custom words with sample names and technical terms">
 
+## Voice commands
+
+Open **Settings > Voice Commands** to turn this feature on or off for the
+next dictation. Smart mode is on by default. Strict mode converts every
+matching phrase. Use the test box to try your own phrases before recording.
+
+| Say | Result |
+| --- | --- |
+| hello comma world period | hello, world. |
+| quote thank you unquote | A quoted phrase |
+| new line, new paragraph | One or two line breaks |
+| bullet point, next bullet | Start or continue a bulleted list |
+| numbered list, next item, end list | Start, advance or finish numbering |
+| capitalize alex, all caps nasa | Alex, NASA |
+| literal comma, literal new line | The words comma and new line |
+| scratch that | Remove the last phrase after punctuation, or the last word if there is no boundary |
+| delete last sentence, undo, redo | Edit only the current dictation |
+
+Say **literal mode on** to suspend interpretation until **literal mode off**.
+**Clear dictation** empties the current dictation. Say **undo** before stopping
+to restore it. Commands never operate on text already in another app.
+
+The notch shows a return arrow for line breaks. Pasted text contains real
+line breaks. Spoken instructions are interpreted locally from the recognized
+words, so recognition errors can change the result. Edit triggers, add aliases
+separated by a vertical bar, or disable individual commands in Settings.
+Snippets take priority over matching commands and their contents stay literal.
+These commands apply to live dictation, not imported audio or selection cleanup.
+
 ## Spoken snippets on Windows
 
 Say "email footer" to insert a complete signature. Snippets preserve line

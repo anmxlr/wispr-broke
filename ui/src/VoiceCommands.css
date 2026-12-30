@@ -1,0 +1,79 @@
+.voice-demo,
+.voice-hint,
+.voice-custom,
+.voice-rule {
+  padding: 14px 18px;
+  min-width: 0;
+}
+.voice-rule,
+.voice-custom {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 28px auto;
+  border-top: 1px solid var(--border);
+}
+.voice-custom {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+.voice-rule input,
+.voice-hint input,
+.voice-custom input,
+.voice-demo textarea,
+.voice-custom textarea {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 9px 10px;
+}
+.voice-demo textarea,
+.voice-custom textarea {
+  resize: vertical;
+  display: block;
+}
+.voice-demo output {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-height: 2em;
+  font-size: 17px;
+  line-height: 1.5;
+  margin: 16px 0;
+}
+.voice-rule small,
+.voice-custom small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+}
+.voice-custom small {
+  grid-column: 1/-1;
+}
+.voice-rule button:not(.switch),
+.voice-custom button {
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  padding: 6px;
+}
+.voice-rule button:disabled {
+  opacity: 0.32;
+}
+.voice-demo p,
+.voice-hint {
+  line-height: 1.5;
+  color: var(--muted);
+}
+.voice-demo p,
+.voice-hint p {
+  margin: 10px 0 0;
+}
+.voice-rule span {
+  overflow-wrap: anywhere;
+}

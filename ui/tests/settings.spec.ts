@@ -76,6 +76,7 @@ test.beforeEach(async ({ page }) => {
       payload: unknown,
     ) => {
       const data = payload as Record<string, unknown>;
+      if (action === "voice_preview") return String(data.text);
       if (action === "resources")
         return {
           total: 16 * 2 ** 30,
@@ -799,6 +800,7 @@ test("navigation and settings fit the minimum window in both themes", async ({
       "Dictionary",
       "Performance",
       "Snippets",
+      "Voice Commands",
       "Advanced",
       "History",
       "Models",
@@ -835,6 +837,41 @@ test("navigation and settings fit the minimum window in both themes", async ({
   }
 });
 
+test("voice commands autosave, detect conflicts and turn off independently", async ({
+  page,
+}) => {
+  const open = () =>
+    page.getByRole("button", { name: "Voice Commands", exact: true }).click();
+  await open();
+  const master = page.getByRole("switch", { name: "Enable voice commands" });
+  await expect(master).toBeChecked();
+  await page.getByRole("button", { name: "Add command" }).click();
+  await page.getByLabel("Spoken phrase 1").fill("comma");
+  await expect(page.getByText("Duplicate trigger").first()).toBeVisible();
+  await page.getByLabel("Spoken phrase 1").fill("star symbol");
+  await page.getByLabel("Insert text 1").fill("*");
+  await page.getByLabel("Search commands").fill("comma");
+  await page.getByLabel("Use comma", { exact: true }).click();
+  await master.click();
+  await expect(page.getByLabel("Search commands")).toBeHidden();
+  const saved = () =>
+    page.evaluate(
+      () =>
+        JSON.parse(localStorage.getItem("test-settings") || "{}").preferences
+          ?.voiceCommands,
+    );
+  await expect.poll(saved).toMatchObject({
+    enabled: false,
+    disabled: ["comma"],
+    custom: [{ phrase: "star symbol", replacement: "*" }],
+  });
+  await page.reload();
+  await open();
+  await expect(master).not.toBeChecked();
+  await master.click();
+  await expect(page.getByLabel("Use comma", { exact: true })).not.toBeChecked();
+  await expect(page.getByLabel("Spoken phrase 1")).toHaveValue("star symbol");
+});
 test("snippets autosave, edit and delete", async ({ page }) => {
   const tab = page.getByRole("button", { name: "Snippets", exact: true });
   await tab.click();

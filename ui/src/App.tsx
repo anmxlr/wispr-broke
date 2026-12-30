@@ -1,6 +1,7 @@
 import { ModelSetup } from "./ModelSetup";
 import { Meetings } from "./Meetings";
-import { UsersRound } from "lucide-react";
+import { VoiceCommands } from "./VoiceCommands";
+import { UsersRound, Speech } from "lucide-react";
 import {
   LanguagePicker,
   languageName,
@@ -139,6 +140,8 @@ const pageDescriptions = {
   Performance: "Manage model loading and memory use.",
   Dictionary:
     "Help supported speech models recognize names and specialized terms.",
+  "Voice Commands":
+    "Speak punctuation, format lists and edit the current dictation.",
   Snippets: "Say a phrase to insert saved text as you dictate.",
   History: "Saved recordings and transcripts, kept on this device.",
   Models: "Choose the local models for dictation and cleanup.",
@@ -183,6 +186,11 @@ const navigation = [
       ],
       ["Dictionary", BookOpen, "custom words vocabulary phrases"],
       ["Snippets", TextQuote, "replacement expansion"],
+      [
+        "Voice Commands",
+        Speech,
+        "punctuation comma period quotes new line bullet literal scratch undo capitalization formatting",
+      ],
       ["History", History, "recordings files transcripts favorites"],
     ],
   ],
@@ -790,6 +798,15 @@ export default function App() {
       );
       break;
     }
+    case "Voice Commands":
+      content = (
+        <VoiceCommands
+          value={p.voiceCommands}
+          snippets={p.snippets ?? []}
+          change={(v) => update("voiceCommands", v)}
+        />
+      );
+      break;
     case "Snippets":
       content = (
         <Snippets
