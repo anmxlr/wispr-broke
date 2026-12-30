@@ -4,6 +4,7 @@ mod activation;
 mod app_icon;
 mod audio;
 mod child;
+mod corrections;
 mod data_dir;
 mod desktop;
 mod engine;
@@ -107,6 +108,7 @@ struct Transcript {
 }
 
 struct SessionConfig {
+    root: PathBuf,
     worker: PathBuf,
     model: PathBuf,
     enhancer: Option<Enhancer>,
@@ -574,6 +576,7 @@ impl App {
     }
 
     fn reload_settings(&mut self) {
+        corrections::observer::cancel();
         match Settings::load() {
             Ok(settings) => {
                 let shortcuts_changed = Mode::ALL.into_iter().any(|mode| {
@@ -655,6 +658,7 @@ impl App {
     }
 
     fn start(&mut self, mode: Mode, pressed_at: u32) {
+        corrections::observer::cancel();
         let key = mode.shortcut(&self.settings.preferences).key;
         if !self.presses.press(key, pressed_at) {
             return;
@@ -710,6 +714,7 @@ impl App {
         match begin_session(
             self.window,
             SessionConfig {
+                root: self.settings.root.clone(),
                 worker: self.assets.worker.clone(),
                 model,
                 enhancer,
@@ -743,6 +748,7 @@ impl App {
     }
 
     fn start_selection(&mut self, target: Option<Focus>, trigger: u16) {
+        corrections::observer::cancel();
         let generation = shortcut_input::generation();
         let result = (|| -> Result<Session> {
             let target = target.context(selection::TextIssue::Unavailable)?;
@@ -1090,6 +1096,15 @@ impl App {
         if inserted {
             if !selection {
                 if let Some(target) = target {
+                    if self.settings.preferences.learn_corrections
+                        && self.settings.preferences.auto_submit == preferences::AutoSubmit::Off
+                    {
+                        corrections::observer::start(
+                            self.settings.root.clone(),
+                            target.identity(),
+                            &self.last_text,
+                        );
+                    }
                     target.submit(self.settings.preferences.auto_submit);
                 }
                 if let Some(error) = self.enhancement_error.as_deref() {
@@ -1358,6 +1373,7 @@ fn begin_session(
     (mode, activation, id): (Mode, Activation, u64),
 ) -> Result<Session> {
     let SessionConfig {
+        root,
         worker,
         model,
         enhancer,
@@ -1393,7 +1409,7 @@ fn begin_session(
     let speech = thread::Builder::new()
         .name("dictation-recognition".into())
         .spawn(move || {
-            let formatter = voice_commands::Formatter::new(&preferences);
+            let formatter = voice_commands::Formatter::for_dictation(&preferences, &root);
             let live = formatter.clone();
             let preview_notify = recognize_notify.clone();
             let lookahead = enhancer::Lookahead::default();

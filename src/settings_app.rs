@@ -332,6 +332,7 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
             value["needsModels"] = json!(settings.needs_models());
             Ok(value)
         }
+        "corrections" => crate::corrections::request(&settings.root, &payload),
         "voice_preview" => {
             let text = payload["text"].as_str().context("Enter text to preview.")?;
             ensure!(text.len() <= 8192, "Preview a shorter sentence.");

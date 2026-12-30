@@ -296,8 +296,33 @@ impl Buffer {
 }
 
 impl Formatter {
+    #[cfg(test)]
     pub fn new(p: &Preferences) -> Self {
         Self::from_options(p.voice_commands.clone(), &p.snippets)
+    }
+    pub fn for_dictation(p: &Preferences, root: &std::path::Path) -> Self {
+        let mut f = Self::from_options(p.voice_commands.clone(), &p.snippets);
+        if p.learn_corrections {
+            let mut entries = p.snippets.clone();
+            entries.extend(
+                crate::corrections::rules(root, p.auto_corrections)
+                    .into_iter()
+                    .filter(|entry| {
+                        let words: Vec<_> = entry
+                            .phrase
+                            .split_whitespace()
+                            .map(str::to_lowercase)
+                            .collect();
+                        !(0..words.len()).any(|i| {
+                            f.rules.contains_key(&words[i])
+                                || f.snippets.find(&words[i..]).is_some()
+                                || f.custom.find(&words[i..]).is_some()
+                        })
+                    }),
+            );
+            f.snippets = snippets::Matcher::new(&entries);
+        }
+        f
     }
     pub fn from_options(options: Options, snippets: &[Snippet]) -> Self {
         static CATALOG: OnceLock<Vec<Definition>> = OnceLock::new();

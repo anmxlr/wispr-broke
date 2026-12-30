@@ -4,6 +4,8 @@ mod audio;
 mod cleanup;
 #[path = "../../src/cleanup_text.rs"]
 mod cleanup_text;
+#[path = "../../src/corrections.rs"]
+mod corrections;
 #[path = "../../src/engine.rs"]
 mod engine;
 #[path = "../../src/live_speech.rs"]
@@ -161,7 +163,8 @@ impl App {
         let worker = self.dir.join("wispr-broke-stt-worker");
         std::thread::spawn(move || {
             let previews = events.clone();
-            let matcher = voice_commands::Formatter::new(&settings.preferences);
+            let matcher =
+                voice_commands::Formatter::for_dictation(&settings.preferences, &settings.root);
             let live = matcher.clone();
             let result = service
                 .run(worker, model, rx, settings.preferences.clone(), move |p| {
