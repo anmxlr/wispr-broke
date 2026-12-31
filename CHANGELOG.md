@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.10 (2026-12-31)
+
+- Use Voice Commands to dictate punctuation, lists and line breaks, edit the current phrase, or say "literal comma" to keep the word. Smart mode is on by default.
+- Add personal replacements in Dictionary. Opt in to Learn from corrections on Windows to review short edits in supported fields. Automatic application is a separate opt-in.
+- Start microphone capture and sound setup together on Windows. See earlier waveform and transcript updates.
+- Parakeet Unified can finalize speech during quiet pauses. Local cleanup reuses matching sections while you speak and rechecks changed words before insertion.
+- Fix Qwen3 cleanup stopping at a thinking block and retry malformed responses.
+- Add more Hindi and Hinglish options, Vulkan speech acceleration with CPU fallback, microphone array support and more reliable text insertion on Windows.
+- Models download separately. Meeting notes remain a preview.
+
 ## 0.1.9 (2026-12-28)
 
 - Smaller installers for all platforms. Model weights download separately on first use.
