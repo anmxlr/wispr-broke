@@ -604,7 +604,7 @@ fn request(backend: &Backend, action: &str, payload: Value, owner: usize) -> Res
                 if action == "hindi_delete" {
                     model.delete(&settings.root, &settings.speech_model)?;
                 } else {
-                    *slot = Some((models::Kind::Speech, model.download(&settings.root)?));
+                    *slot = Some((models::Kind::Speech, model.download(&settings.root, &crate::Assets::find()?.worker)?));
                 }
             }
             Ok(Value::Null)

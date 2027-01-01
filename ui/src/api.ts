@@ -126,6 +126,7 @@ export interface Library {
       name: string;
       description: string;
       size: number;
+      native?: boolean;
       path: string | null;
     }[];
   };

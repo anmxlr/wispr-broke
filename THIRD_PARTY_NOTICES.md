@@ -38,6 +38,17 @@ and [uv](https://github.com/astral-sh/uv) for setup. Meeting notes use the
 [LiquidAI LFM2 2.6B Transcript GGUF](https://huggingface.co/LiquidAI/LFM2-2.6B-Transcript-GGUF).
 Review each upstream project's terms before redistributing any weights or runtime.
 
+## Optional TinyASR models
+
+The speech worker links [TinyASR](https://github.com/dkaraush/tinyasr)
+(Apache License 2.0), pinned by commit in `engine/Cargo.toml`. The optional
+TinyASR Hindi and English entries in [the Hindi catalog](models/hindi.json)
+download Telegram's quantized packs from
+[TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR)
+(Apache License 2.0, trained primarily on YODAS v3, CC BY 3.0) plus
+[Silero VAD](https://github.com/snakers4/silero-vad) (MIT). No TinyASR weights
+are bundled; they download only when a user installs one of those entries.
+
 ## Bundled models
 
 - [NVIDIA Canary 180M Flash](https://huggingface.co/nvidia/canary-180m-flash)

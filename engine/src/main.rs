@@ -8,6 +8,7 @@
 //! THIRD_PARTY_NOTICES.md.
 
 mod protocol;
+mod tinyasr;
 mod worker;
 
 /// Worker argument: register only the CPU backends.
@@ -31,6 +32,26 @@ fn main() {
             serde_json::json!({ "run": run, "stream": stream })
         );
         return;
+    }
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    for flag in [tinyasr::FLAG, tinyasr::CHECK_FLAG] {
+        if let Some(at) = args.iter().position(|a| a == flag) {
+            let (Some(pack), Some(vad), Some(language)) = (
+                args.get(at + 1),
+                args.get(at + 2),
+                args.get(at + 3).and_then(|a| a.to_str()),
+            ) else {
+                eprintln!("usage: {flag} <pack.tzf.gz> <silero_vad.onnx.gz> <language>");
+                std::process::exit(2);
+            };
+            let pack = std::path::Path::new(pack);
+            let vad = std::path::Path::new(vad);
+            std::process::exit(if flag == tinyasr::CHECK_FLAG {
+                tinyasr::check(pack, vad, language)
+            } else {
+                tinyasr::run(pack, vad, language)
+            });
+        }
     }
     std::process::exit(worker::run());
 }

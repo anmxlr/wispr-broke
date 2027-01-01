@@ -2330,11 +2330,11 @@ function ModelSection({
                   setHindiOpen(!expanded);
                 }}
               >
-                <strong>Hindi</strong>
+                <strong>Hindi &amp; TinyASR</strong>
                 <span>
                   {hindi.items.find(
                     (item) => item.path && samePath(item.path, selected),
-                  )?.name ?? "Hindi & Hinglish"}
+                  )?.name ?? "Hindi, Hinglish & TinyASR"}
                 </span>
                 <span>
                   {hindiItems.length}{" "}
@@ -2388,7 +2388,7 @@ function ModelSection({
                       ) : (
                         <>
                           <button
-                            disabled={download || (!item.path && !hindi.hasUv)}
+                            disabled={download || (!item.path && !hindi.hasUv && !item.native)}
                             aria-label={
                               (item.path ? "Select " : "Install ") + item.name
                             }

@@ -17,7 +17,20 @@ pub struct Entry {
 
 const MANIFEST: &str = "hindi.json";
 const LIMIT: usize = 2 * 1024 * 1024;
-const ALLOWED_ENGINES: &[&str] = &["needle", "sherpa", "onnx", "transformers"];
+const ALLOWED_ENGINES: &[&str] = &["needle", "sherpa", "onnx", "transformers", "tinyasr"];
+
+/// A catalog filename is one safe segment, optionally under `models/`
+/// (where TinyASR publishes its packs). It is stored by its last segment.
+fn is_safe_filename(filename: &str) -> bool {
+    match filename.strip_prefix("models/") {
+        Some(rest) => catalog::is_safe_segment(rest),
+        None => catalog::is_safe_segment(filename),
+    }
+}
+
+fn local_name(filename: &str) -> &str {
+    filename.rsplit('/').next().unwrap_or(filename)
+}
 
 fn cache(root: &Path) -> PathBuf {
     root.join("catalogs").join(MANIFEST)
@@ -65,7 +78,7 @@ fn parse(bytes: &[u8]) -> Result<Vec<Entry>> {
         );
         for file in &model.files {
             ensure!(
-                catalog::is_safe_segment(&file.filename)
+                is_safe_filename(&file.filename)
                     && (1..=128 * 1024 * 1024 * 1024).contains(&file.size)
                     && file.sha256.len() == 64
                     && file.sha256.bytes().all(|c| c.is_ascii_hexdigit()),
@@ -134,11 +147,14 @@ impl Entry {
             self.repository, self.revision
         )
     }
+    fn native(&self) -> bool {
+        self.engine == "tinyasr"
+    }
     fn ready(&self, root: &Path) -> bool {
-        self.python(root).is_file()
+        (self.native() || self.python(root).is_file())
             && fs::read_to_string(self.marker(root)).is_ok_and(|rev| rev == self.revision)
             && self.files.iter().all(|file| {
-                fs::metadata(self.dir(root).join(&file.filename))
+                fs::metadata(self.dir(root).join(local_name(&file.filename)))
                     .is_ok_and(|info| info.len() == file.size)
             })
     }
@@ -157,13 +173,17 @@ impl Entry {
         );
         fs::remove_file(self.marker(root))?;
         for f in &self.files {
-            fs::remove_file(dir.join(&f.filename))?;
+            fs::remove_file(dir.join(local_name(&f.filename)))?;
         }
         let _ = fs::remove_dir(dir);
         Ok(())
     }
 
     fn setup(&self, root: &Path, cancel: &AtomicBool) -> Result<()> {
+        if self.native() {
+            // TinyASR runs in the bundled speech worker; no Python runtime.
+            return Ok(());
+        }
         let python = self.python(root);
         let runtime = self.runtime(root);
         if runtime.join("ready").is_file() && python.is_file() {
@@ -244,8 +264,9 @@ impl Entry {
         Ok(())
     }
 
-    pub fn download(self, root: &Path) -> Result<Download> {
+    pub fn download(self, root: &Path, worker: &Path) -> Result<Download> {
         let root = root.to_owned();
+        let worker = worker.to_owned();
         let dir = self.dir(&root);
         ensure!(!self.ready(&root), "Already installed.");
         fs::create_dir_all(&dir)?;
@@ -253,7 +274,7 @@ impl Entry {
         Download::spawn(dir.clone(), size, move |cancel| {
             self.setup(&root, cancel)?;
             for file in &self.files {
-                let dest = dir.join(&file.filename);
+                let dest = dir.join(local_name(&file.filename));
                 if dest.is_file() && file_sha256(&dest, cancel)? == file.sha256 {
                     continue;
                 }
@@ -271,13 +292,45 @@ impl Entry {
             ensure!(!cancel.load(Ordering::Relaxed), "Download canceled.");
             let marker = self.marker(&root);
             // Smoke-test model loading before exposing a selectable installation.
-            run(self.command(&root).arg("--check").arg(&dir), cancel)
+            run(
+                &mut self.check_command(&root, &worker, &dir),
+                cancel,
+            )
                 .context("The downloaded model could not load in the local runtime.")?;
             fs::write(&marker, &self.revision)?;
             Ok(marker)
         })
     }
 
+    fn pack_files(&self, root: &Path) -> (PathBuf, PathBuf) {
+        let dir = self.dir(root);
+        let find = |suffix: &str| {
+            self.files
+                .iter()
+                .map(|f| dir.join(local_name(&f.filename)))
+                .find(|path| {
+                    path.file_name()
+                        .is_some_and(|name| name.to_string_lossy().ends_with(suffix))
+                })
+                .unwrap_or_default()
+        };
+        (find(".tzf.gz"), find("silero_vad.onnx.gz"))
+    }
+    fn check_command(&self, root: &Path, worker: &Path, dir: &Path) -> Command {
+        if self.native() {
+            let (pack, vad) = self.pack_files(root);
+            let mut command = Command::new(worker);
+            command
+                .arg("--tinyasr-check")
+                .arg(pack)
+                .arg(vad)
+                .arg(&self.languages[0]);
+            return command;
+        }
+        let mut command = self.command(root);
+        command.arg("--check").arg(dir);
+        command
+    }
     fn command(&self, root: &Path) -> Command {
         let mut command = Command::new(self.python(root));
         command
@@ -317,7 +370,7 @@ pub fn list(root: &Path) -> Result<Value> {
         .into_iter()
         .map(|m| {
             json!({
-                "id":m.id,"name":m.name,"languages":m.languages,"description":m.description,"size":m.size(),
+                "id":m.id,"name":m.name,"languages":m.languages,"description":m.description,"size":m.size(),"native":m.native(),
                 "path":m.ready(root).then(||m.marker(root)),
             })
         })
@@ -332,9 +385,20 @@ pub fn selected(root: &Path, path: &Path) -> Result<Entry> {
         .context("Reinstall the Hindi model from Settings.")
 }
 
-pub fn worker(path: &Path) -> Result<Command> {
+pub fn worker(stt_worker: &Path, path: &Path) -> Result<Command> {
     let root = crate::data_dir::root()?;
-    Ok(selected(&root, path)?.command(&root))
+    let entry = selected(&root, path)?;
+    if entry.native() {
+        let (pack, vad) = entry.pack_files(&root);
+        let mut command = Command::new(stt_worker);
+        command
+            .arg("--tinyasr")
+            .arg(pack)
+            .arg(vad)
+            .arg(&entry.languages[0]);
+        return Ok(command);
+    }
+    Ok(entry.command(&root))
 }
 
 #[cfg(test)]
@@ -345,13 +409,13 @@ mod tests {
     fn catalog_is_pinned_and_hindi_selection_requires_complete_files() {
         let root = env::temp_dir().join(format!("hindi-test-{}", std::process::id()));
         let catalog = entries(&root);
-        assert_eq!(catalog.len(), 19);
+        assert_eq!(catalog.len(), 21);
         for m in catalog {
             assert_eq!(m.revision.len(), 40);
             assert!(!m.files.is_empty());
             for f in &m.files {
                 assert_eq!(f.sha256.len(), 64);
-                assert_eq!(Path::new(&f.filename).components().count(), 1);
+                assert!(is_safe_filename(&f.filename));
                 assert!(f.size > 0);
             }
             assert!(selected(&root, &m.marker(&root)).is_err());
@@ -371,7 +435,7 @@ mod tests {
         let model = find(&root, &env::var("TEST_HINDI_MODEL")?)?;
         let path = model.marker(&root);
         if !model.ready(&root) {
-            let task = model.download(&root)?;
+            let task = model.download(&root, Path::new("wispr-broke-stt-worker.exe"))?;
             loop {
                 if let Some(result) = task.result() {
                     result?;

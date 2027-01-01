@@ -352,7 +352,7 @@ impl Engine {
     pub fn for_model(worker: &Path, model: &Path) -> Result<Self> {
         #[cfg(windows)]
         if model.extension().is_some_and(|ext| ext == "hindi") {
-            return Self::spawn(crate::models::hindi::worker(model)?);
+            return Self::spawn(crate::models::hindi::worker(worker, model)?);
         }
         #[cfg(not(windows))]
         let _ = model;
